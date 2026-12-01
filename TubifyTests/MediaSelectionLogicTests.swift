@@ -214,11 +214,11 @@ final class MediaSelectionLogicTests: XCTestCase {
 
     func testSubtitleSelectionRemovingAutomatic_KeepsOtherLanguages() throws {
         let mixed = SubtitleSelection(selectedLanguages: ["ja"], automaticLanguages: ["zh-Hant-ja", "en"])
-        let remaining = try XCTUnwrap(mixed.removingAutomatic(["en"]))
+        let remaining = try XCTUnwrap(mixed.removing(automatic: ["en"]))
 
         XCTAssertEqual(remaining.selectedLanguages, ["ja"])
         XCTAssertEqual(remaining.automaticLanguages, ["zh-Hant-ja"])
-        XCTAssertNil(SubtitleSelection(selectedLanguages: [], automaticLanguages: ["zh-Hant"]).removingAutomatic(["zh-Hant"]))
+        XCTAssertNil(SubtitleSelection(selectedLanguages: [], automaticLanguages: ["zh-Hant"]).removing(automatic: ["zh-Hant"]))
     }
 
     /// 舊版持久化資料沒有自動字幕欄位，仍須能解碼為上傳字幕

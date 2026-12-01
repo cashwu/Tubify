@@ -315,10 +315,12 @@ actor YTDLPService {
     }
 
     /// 下載影片；自動字幕失敗時依序退回：帶 cookies 重試 → 略過自動字幕。
+    /// 上傳字幕被 HTTP 429 限流時直接略過該字幕。
     ///
     /// YouTube 常以 HTTP 429 拒絕匿名的自動翻譯字幕請求（帶登入 cookies 則可通過），
     /// 而 yt-dlp 抓字幕失敗會中止整支影片。字幕在影片之前下載，因此重跑幾乎不浪費下載量。
-    /// 只有確認為自動字幕的錯誤才會移除字幕；影片本身的錯誤保留字幕重試，最終仍失敗就拋出。
+    /// 上傳字幕的 429 是整個 IP 被限流，實測帶 cookies 也無效，因此不走 cookies 重試。
+    /// 只有確認為字幕的錯誤才會移除字幕；影片本身的錯誤保留字幕重試，最終仍失敗就拋出。
     func executeDownloadWithSubtitleFallback(
         taskId: UUID,
         url: String,
@@ -358,22 +360,26 @@ actor YTDLPService {
         let isAutomaticFailure = { (error: YTDLPError, selection: SubtitleSelection?) in
             !Self.failedAutomaticLanguages(in: error, among: selection?.automaticLanguages ?? []).isEmpty
         }
+        let isSkippableSubtitleFailure = { (error: YTDLPError, selection: SubtitleSelection?) in
+            isAutomaticFailure(error, selection)
+                || !Self.rateLimitedUploadedLanguages(in: error, among: selection?.selectedLanguages ?? []).isEmpty
+        }
 
         do {
             return try await runFlow(firstTemplate, cookieProvider, subtitleSelection)
-        } catch let error as YTDLPError where isAutomaticFailure(error, subtitleSelection) {
+        } catch let error as YTDLPError where isSkippableSubtitleFailure(error, subtitleSelection) {
             guard let subtitleSelection else { throw error }
             var lastFailure = error
 
             // 第一輪已因登入或 403 改帶 cookies 時，字幕失敗就發生在 cookies 指令上，重跑同一條指令無益
             let firstFlowCookieTemplate = cachedCookieTemplate
             let firstFlowUsedCookies = firstFlowCookieTemplate != nil
-            if !firstFlowUsedCookies, let cookieTemplate = cookieProvider?() {
+            if !firstFlowUsedCookies, isAutomaticFailure(error, subtitleSelection), let cookieTemplate = cookieProvider?() {
                 TubifyLogger.ytdlp.info("自動字幕下載失敗，改帶 Safari cookies 重試: \(url)")
                 do {
                     return try await runFlow(cookieTemplate, nil, subtitleSelection)
-                } catch let retryError as YTDLPError where isAutomaticFailure(retryError, subtitleSelection) {
-                    TubifyLogger.ytdlp.warning("帶 cookies 重試仍無法下載自動字幕: \(url)")
+                } catch let retryError as YTDLPError where isSkippableSubtitleFailure(retryError, subtitleSelection) {
+                    TubifyLogger.ytdlp.warning("帶 cookies 重試仍無法下載字幕: \(url)")
                     lastFailure = retryError
                 } catch let retryError as YTDLPError {
                     if case .cancelled = retryError { throw retryError }
@@ -383,7 +389,7 @@ actor YTDLPService {
                     TubifyLogger.ytdlp.warning("帶 cookies 重試時影片下載失敗，保留字幕以原流程重試: \(retryError.localizedDescription)")
                     do {
                         return try await runFlow(firstTemplate, cookieProvider, subtitleSelection)
-                    } catch let rerunError as YTDLPError where isAutomaticFailure(rerunError, subtitleSelection) {
+                    } catch let rerunError as YTDLPError where isSkippableSubtitleFailure(rerunError, subtitleSelection) {
                         // 字幕檔沒能寫出（cookies 指令在寫字幕前就失敗），只能略過該字幕
                         lastFailure = rerunError
                     }
@@ -392,27 +398,31 @@ actor YTDLPService {
 
             // 影片本身需要 cookies 時直接帶 cookies，省去一次注定失敗的匿名嘗試
             let fallbackCookieTemplate = firstFlowCookieTemplate ?? nil
-            // 每輪只移除錯誤指名的自動字幕，其餘保留：已寫出的字幕檔會被沿用，才能與影片一起裁切。
-            // 每輪至少移除一個 key，因此最多重跑「自動字幕數量」次
+            // 每輪只移除錯誤指名的字幕，其餘保留：已寫出的字幕檔會被沿用，才能與影片一起裁切。
+            // 每輪至少移除一個 key，因此最多重跑「已選字幕數量」次
             var remainingSelection: SubtitleSelection? = subtitleSelection
             while true {
-                let failedLanguages = Self.failedAutomaticLanguages(
+                let failedAutomatic = Self.failedAutomaticLanguages(
                     in: lastFailure,
                     among: remainingSelection?.automaticLanguages ?? []
                 )
-                remainingSelection = remainingSelection?.removingAutomatic(failedLanguages)
-                let skipped = failedLanguages.joined(separator: ", ")
-                TubifyLogger.ytdlp.warning("自動字幕下載失敗，略過 \(skipped) 後重新下載: \(url)")
+                let failedUploaded = Self.rateLimitedUploadedLanguages(
+                    in: lastFailure,
+                    among: remainingSelection?.selectedLanguages ?? []
+                )
+                remainingSelection = remainingSelection?.removing(automatic: failedAutomatic, uploaded: failedUploaded)
+                let skipped = (failedUploaded + failedAutomatic).joined(separator: ", ")
+                TubifyLogger.ytdlp.warning("字幕下載失敗，略過 \(skipped) 後重新下載: \(url)")
                 LogFileManager.shared.logDownloadError(
                     taskId: taskId,
-                    error: "自動字幕下載失敗，略過 \(skipped): \(lastFailure.localizedDescription)"
+                    error: "字幕下載失敗，略過 \(skipped): \(lastFailure.localizedDescription)"
                 )
                 do {
                     if let fallbackCookieTemplate {
                         return try await runFlow(fallbackCookieTemplate, nil, remainingSelection)
                     }
                     return try await runFlow(firstTemplate, cookieProvider, remainingSelection)
-                } catch let rerunError as YTDLPError where isAutomaticFailure(rerunError, remainingSelection) {
+                } catch let rerunError as YTDLPError where isSkippableSubtitleFailure(rerunError, remainingSelection) {
                     lastFailure = rerunError
                 }
             }
@@ -421,9 +431,20 @@ actor YTDLPService {
 
     /// 錯誤中被 yt-dlp 指名下載失敗的自動字幕 key（`Unable to download video subtitles for '<key>'`）
     static func failedAutomaticLanguages(in error: YTDLPError, among automaticLanguages: [String]) -> [String] {
+        failedSubtitleLanguages(in: error, among: automaticLanguages, reason: "")
+    }
+
+    /// 錯誤中被 yt-dlp 指名因 HTTP 429 下載失敗的上傳字幕 key。
+    /// 只認 429：其他上傳字幕錯誤（例如 404）代表字幕本身有問題，維持原本的失敗行為
+    static func rateLimitedUploadedLanguages(in error: YTDLPError, among uploadedLanguages: [String]) -> [String] {
+        failedSubtitleLanguages(in: error, among: uploadedLanguages, reason: ": HTTP Error 429")
+    }
+
+    /// 錯誤中被 yt-dlp 指名下載失敗、且失敗原因以 reason 開頭的字幕 key
+    private static func failedSubtitleLanguages(in error: YTDLPError, among languages: [String], reason: String) -> [String] {
         guard case .executionFailed(let message) = error else { return [] }
-        return automaticLanguages.filter {
-            message.contains("Unable to download video subtitles for '\($0)'")
+        return languages.filter {
+            message.contains("Unable to download video subtitles for '\($0)'\(reason)")
         }
     }
 

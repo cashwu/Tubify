@@ -18,7 +18,7 @@
 
 | 規格 | 內容 |
 | ---- | ---- |
-| [subtitle-selection](subtitle-selection.md) | 上傳字幕預設全選與「全部取消」；YouTube 自動字幕（繁中、英文）的偵測、呈現、下載與失敗退路；媒體選項查詢優先不帶 cookies，僅在「需登入」時帶 cookies 重試一次 |
+| [subtitle-selection](subtitle-selection.md) | 上傳字幕預設全選與「全部取消」；YouTube 自動字幕（繁中、英文）的偵測、呈現、下載與失敗退路；上傳字幕被 429 限流時略過；媒體選項查詢優先不帶 cookies，僅在「需登入」時帶 cookies 重試一次 |
 | [audio-track-selection](audio-track-selection.md) | 以指定 player client 偵測配音音軌；選定語言時下載沿用同一組 client；語言限制套用到每個 format alternative，不得靜默改用其他語言 |
 
 ### 可靠性與直播回放

@@ -446,8 +446,8 @@ final class YTDLPServiceTests: XCTestCase {
         }
     }
 
-    /// 上傳字幕失敗不屬於自動翻譯字幕的退路，維持原本的失敗行為
-    func testUploadedSubtitleFailureIsNotRetried() async throws {
+    /// 上傳字幕的非 429 失敗不啟動退路，維持原本的失敗行為
+    func testUploadedSubtitleNon429FailureIsNotRetried() async throws {
         let fixture = try makeYTDLPFixture()
         defer { try? FileManager.default.removeItem(at: fixture.directory) }
 
@@ -455,16 +455,94 @@ final class YTDLPServiceTests: XCTestCase {
         do {
             _ = try await service.download(
                 taskId: UUID(),
-                url: "https://youtube.com/watch?v=uploaded-sub-fail",
+                url: "https://youtube.com/watch?v=uploaded-sub-404",
                 commandTemplate: "NEW $youtubeUrl",
                 outputDirectory: fixture.directory.path,
                 subtitleSelection: Self.automaticSubtitleSelection,
                 onProgress: { _ in }
             )
-            XCTFail("上傳字幕失敗應拋出錯誤")
+            XCTFail("上傳字幕非 429 失敗應拋出錯誤")
         } catch {
             XCTAssertEqual(fixture.invocationCount, 1)
         }
+    }
+
+    /// 上傳字幕被 429 限流時直接略過該字幕重跑（實測帶 cookies 也一樣 429，因此不導出 cookies），
+    /// 其餘上傳字幕保留
+    func testUploadedSubtitle429SkipsOnlyFailedUploadedSubtitle() async throws {
+        let fixture = try makeYTDLPFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+
+        let cookieExports = CookieExportCounter()
+        let service = YTDLPService(ytdlpPathProvider: { fixture.executable.path })
+        let outputPath = try await service.executeDownloadWithSubtitleFallback(
+            taskId: UUID(),
+            url: "https://youtube.com/watch?v=uploaded-sub-429",
+            firstTemplate: "NEW $youtubeUrl",
+            cookieTemplateProvider: cookieExports.export,
+            outputDirectory: fixture.directory.path,
+            subtitleSelection: SubtitleSelection(selectedLanguages: ["en-eEY6OEpapPo", "ja"]),
+            onProgress: { _ in }
+        )
+
+        XCTAssertEqual(
+            URL(fileURLWithPath: outputPath).resolvingSymlinksInPath().path,
+            fixture.newOutput.resolvingSymlinksInPath().path
+        )
+        XCTAssertEqual(fixture.invocationCount, 2)
+        let finalArguments = try XCTUnwrap(fixture.arguments(at: 2))
+        XCTAssertFalse(finalArguments.contains("--cookies"))
+        let subLangIndex = try XCTUnwrap(finalArguments.firstIndex(of: "--sub-lang"))
+        XCTAssertEqual(finalArguments[subLangIndex + 1], "ja")
+        XCTAssertEqual(cookieExports.count, 0)
+    }
+
+    /// 自動字幕失敗改帶 cookies 重跑時，換成上傳字幕被 429：不可當成影片本身失敗而拋出，
+    /// 要繼續逐一略過直到影片完成
+    func testUploadedSubtitle429DuringCookieRetryContinuesSkipping() async throws {
+        let fixture = try makeYTDLPFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+
+        let cookieExports = CookieExportCounter()
+        let service = YTDLPService(ytdlpPathProvider: { fixture.executable.path })
+        let outputPath = try await service.executeDownloadWithSubtitleFallback(
+            taskId: UUID(),
+            url: "https://youtube.com/watch?v=mixed-sub-429",
+            firstTemplate: "NEW $youtubeUrl",
+            cookieTemplateProvider: cookieExports.export,
+            outputDirectory: fixture.directory.path,
+            subtitleSelection: Self.automaticSubtitleSelection,
+            onProgress: { _ in }
+        )
+
+        XCTAssertEqual(
+            URL(fileURLWithPath: outputPath).resolvingSymlinksInPath().path,
+            fixture.newOutput.resolvingSymlinksInPath().path
+        )
+        XCTAssertEqual(fixture.invocationCount, 4)
+        XCTAssertTrue(try XCTUnwrap(fixture.arguments(at: 2)).contains("--cookies"))
+        let thirdArguments = try XCTUnwrap(fixture.arguments(at: 3))
+        let subLangIndex = try XCTUnwrap(thirdArguments.firstIndex(of: "--sub-lang"))
+        XCTAssertEqual(thirdArguments[subLangIndex + 1], "zh-Hant-en")
+        XCTAssertFalse(try XCTUnwrap(fixture.arguments(at: 4)).contains("--sub-lang"))
+        XCTAssertEqual(cookieExports.count, 1)
+    }
+
+    func testRateLimitedUploadedLanguagesMatchOnlyNamed429Keys() {
+        let rateLimited = YTDLPError.executionFailed(
+            "ERROR: Unable to download video subtitles for 'en-eEY6OEpapPo': HTTP Error 429: Too Many Requests"
+        )
+        let notFound = YTDLPError.executionFailed(
+            "ERROR: Unable to download video subtitles for 'en': HTTP Error 404: Not Found"
+        )
+
+        XCTAssertEqual(
+            YTDLPService.rateLimitedUploadedLanguages(in: rateLimited, among: ["en-eEY6OEpapPo", "ja"]),
+            ["en-eEY6OEpapPo"]
+        )
+        XCTAssertEqual(YTDLPService.rateLimitedUploadedLanguages(in: rateLimited, among: ["en"]), [])
+        XCTAssertEqual(YTDLPService.rateLimitedUploadedLanguages(in: notFound, among: ["en"]), [])
+        XCTAssertEqual(YTDLPService.rateLimitedUploadedLanguages(in: .cancelled, among: ["en"]), [])
     }
 
     func testFailedAutomaticLanguagesMatchesOnlyNamedKeys() {
@@ -2503,9 +2581,39 @@ final class YTDLPServiceTests: XCTestCase {
             printf "ERROR: Unable to download video subtitles for 'zh-Hant-en': HTTP Error 429: Too Many Requests\\n" >&2
             exit 1
             ;;
-          *uploaded-sub-fail*)
-            printf "ERROR: Unable to download video subtitles for 'en': HTTP Error 429: Too Many Requests\\n" >&2
+          *uploaded-sub-404*)
+            printf "ERROR: Unable to download video subtitles for 'en': HTTP Error 404: Not Found\\n" >&2
             exit 1
+            ;;
+          *uploaded-sub-429*)
+            # 仍要求 en-eEY6OEpapPo 就 429；略過後只剩 ja 則成功
+            case "$*" in
+              *en-eEY6OEpapPo*)
+                printf "ERROR: Unable to download video subtitles for 'en-eEY6OEpapPo': HTTP Error 429: Too Many Requests\\n" >&2
+                exit 1
+                ;;
+              *)
+                touch \(shellQuote(newOutput.path))
+                printf 'FINAL_PATH:%s\\n' \(shellQuote(newOutput.path))
+                ;;
+            esac
+            ;;
+          *mixed-sub-429*)
+            # 匿名：自動字幕 429；帶 cookies：自動字幕通過但上傳字幕 en 被 429
+            case "$*" in
+              *--cookies*"--sub-lang en"*)
+                printf "ERROR: Unable to download video subtitles for 'en': HTTP Error 429: Too Many Requests\\n" >&2
+                exit 1
+                ;;
+              *--write-auto-subs*)
+                printf "ERROR: Unable to download video subtitles for 'zh-Hant-en': HTTP Error 429: Too Many Requests\\n" >&2
+                exit 1
+                ;;
+              *)
+                touch \(shellQuote(newOutput.path))
+                printf 'FINAL_PATH:%s\\n' \(shellQuote(newOutput.path))
+                ;;
+            esac
             ;;
           *ACTIVE*)
             touch \(shellQuote(activeMarker.path))

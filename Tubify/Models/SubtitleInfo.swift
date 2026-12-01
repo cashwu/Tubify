@@ -151,10 +151,11 @@ struct SubtitleSelection: Codable {
         SubtitleSelection(tracks: tracks.filter(contains))
     }
 
-    /// 移除指定自動字幕後的選擇；沒有剩下任何字幕時回傳 nil
-    func removingAutomatic(_ languages: [String]) -> SubtitleSelection? {
-        let remainingAutomatic = automaticLanguages.filter { !languages.contains($0) }
-        guard !selectedLanguages.isEmpty || !remainingAutomatic.isEmpty else { return nil }
-        return SubtitleSelection(selectedLanguages: selectedLanguages, automaticLanguages: remainingAutomatic)
+    /// 移除指定自動字幕與上傳字幕後的選擇；沒有剩下任何字幕時回傳 nil
+    func removing(automatic: [String], uploaded: [String] = []) -> SubtitleSelection? {
+        let remainingUploaded = selectedLanguages.filter { !uploaded.contains($0) }
+        let remainingAutomatic = automaticLanguages.filter { !automatic.contains($0) }
+        guard !remainingUploaded.isEmpty || !remainingAutomatic.isEmpty else { return nil }
+        return SubtitleSelection(selectedLanguages: remainingUploaded, automaticLanguages: remainingAutomatic)
     }
 }

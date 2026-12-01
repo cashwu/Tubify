@@ -2,7 +2,7 @@
 
 ## Purpose
 
-媒體選擇視窗的字幕預設全選與「全部取消」、YouTube 自動字幕（繁體中文、英文）選項的偵測／呈現／下載與失敗退路，以及媒體選項與影片資訊查詢優先不帶 cookies 的兩階段策略。
+媒體選擇視窗的字幕預設全選與「全部取消」、YouTube 自動字幕（繁體中文、英文）選項的偵測／呈現／下載與失敗退路、上傳字幕被 HTTP 429 限流時的略過，以及媒體選項與影片資訊查詢優先不帶 cookies 的兩階段策略。
 
 ## Requirements
 
@@ -227,12 +227,12 @@ The system SHALL continue to select all supported uploaded subtitle languages wh
 - **WHEN** 系統執行下載
 - **THEN** 該次 invocation SHALL 含 `--write-sub` 與 `--write-auto-subs`，且 `--sub-lang` 值為 `en,zh-Hant-en`
 
-### Requirement: 自動字幕失敗的退路
+### Requirement: 字幕失敗的退路
 
-YouTube 常以 HTTP 429 拒絕匿名的自動字幕請求，而 yt-dlp 抓字幕失敗會中止整支影片。系統 SHALL 僅在 yt-dlp 錯誤訊息指名已選取的自動字幕 key（`Unable to download video subtitles for '<key>'`）時啟動退路，MUST NOT 對上傳字幕失敗、影片本身的錯誤或使用者取消啟動，也 MUST NOT 吞掉影片本身的持續失敗。退路依序為：
+YouTube 常以 HTTP 429 拒絕字幕請求，而 yt-dlp 抓字幕失敗會中止整支影片。系統 SHALL 僅在下列情況啟動退路：yt-dlp 錯誤訊息指名已選取的自動字幕 key（`Unable to download video subtitles for '<key>'`），或指名已選取的上傳字幕 key 且原因為 HTTP 429（`Unable to download video subtitles for '<key>': HTTP Error 429`）。系統 MUST NOT 對上傳字幕的非 429 失敗、影片本身的錯誤或使用者取消啟動，也 MUST NOT 吞掉影片本身的持續失敗。退路依序為：
 
-1. **帶 cookies 重試**：第一輪尚未使用 cookies 且有可用 cookies 範本時，保留全部字幕選擇，改以帶 cookies 的範本重跑一次。若重跑時失敗的是影片本身（非自動字幕），系統 SHALL 保留字幕選擇以原流程重跑（沿用已寫出的字幕檔，使字幕與影片一起被裁切）。
-2. **逐一略過**：上述仍因自動字幕失敗，或第一輪已使用 cookies（重跑同一條 cookies 指令無益）時，系統 SHALL 只移除錯誤指名的自動字幕 key、保留其餘字幕後重跑；每一輪至少移除一個 key，直到成功或拋出非自動字幕錯誤。
+1. **帶 cookies 重試**：只在錯誤指名自動字幕時進行。第一輪尚未使用 cookies 且有可用 cookies 範本時，保留全部字幕選擇，改以帶 cookies 的範本重跑一次。若重跑時失敗的是影片本身（非字幕），系統 SHALL 保留字幕選擇以原流程重跑（沿用已寫出的字幕檔，使字幕與影片一起被裁切）。上傳字幕的 429 是 IP 層級限流，實測帶 cookies 一樣被擋，因此 MUST NOT 為它導出 cookies。
+2. **逐一略過**：上述仍因字幕失敗、錯誤只指名上傳字幕，或第一輪已使用 cookies（重跑同一條 cookies 指令無益）時，系統 SHALL 只移除錯誤指名的字幕 key、保留其餘字幕後重跑；每一輪至少移除一個 key，直到成功或拋出非字幕錯誤。
 
 整次下載導出 cookies 的次數 MUST NOT 超過 1 次。所有重跑 SHALL 共用下載開始前的目錄快照，使失敗輪次留下的中間檔能在最終成功時由孤兒中間檔清理（見 `download-reliability`）處理。每次略過 SHALL 留下含被略過 key 與原錯誤的日誌。
 
@@ -260,11 +260,23 @@ YouTube 常以 HTTP 429 拒絕匿名的自動字幕請求，而 yt-dlp 抓字幕
 - **WHEN** 影片在保留字幕的原流程重跑後仍失敗
 - **THEN** 系統 SHALL 拋出該影片錯誤，MUST NOT 以移除字幕掩蓋
 
-#### Scenario: 上傳字幕失敗不啟動退路
+#### Scenario: 上傳字幕被 429 限流則直接略過
 
-- **GIVEN** 錯誤指名的是上傳字幕
+- **GIVEN** 選取兩個上傳字幕，錯誤指名其中一個且原因為 HTTP 429
 - **WHEN** 系統處理該次失敗
-- **THEN** 系統 MUST NOT 啟動自動字幕退路，維持原本的失敗行為
+- **THEN** 系統 SHALL 不導出 cookies，只移除該上傳字幕後重跑，另一個上傳字幕 SHALL 保留
+
+#### Scenario: 帶 cookies 重跑時上傳字幕被 429
+
+- **GIVEN** 自動字幕失敗後帶 cookies 重跑，這次錯誤指名上傳字幕且原因為 HTTP 429
+- **WHEN** 系統處理該次失敗
+- **THEN** 系統 SHALL 視為字幕失敗進入逐一略過，MUST NOT 當成影片本身的錯誤拋出
+
+#### Scenario: 上傳字幕的非 429 失敗不啟動退路
+
+- **GIVEN** 錯誤指名的是上傳字幕，原因不是 HTTP 429（例如 HTTP 404）
+- **WHEN** 系統處理該次失敗
+- **THEN** 系統 MUST NOT 啟動退路，維持原本的失敗行為
 
 ## 來源 change
 
