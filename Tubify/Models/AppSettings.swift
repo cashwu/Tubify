@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// App 設定常數
 enum AppSettingsKeys {
@@ -7,6 +7,7 @@ enum AppSettingsKeys {
     static let downloadFolder = "downloadFolder"
     static let maxConcurrentDownloads = "maxConcurrentDownloads"
     static let autoRemoveCompleted = "autoRemoveCompleted"
+    static let appearance = "appearance"
 }
 
 /// App 預設設定值
@@ -41,6 +42,47 @@ enum AppSettingsDefaults {
     static let downloadFolder = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first?.path ?? "~/Downloads"
     static let maxConcurrentDownloads: Int = 2 // 最大同時下載數量（1-5）
     static let autoRemoveCompleted: Bool = false // 下載完成後保留在列表中
+    static let appearance: AppAppearance = .system
+}
+
+/// App 所有視窗的深淺色。raw value 會寫進 UserDefaults，改名會讓使用者的選擇失效。
+enum AppAppearance: String, CaseIterable {
+    /// 跟隨 macOS 的外觀設定，系統切換深淺色時 App 隨之改變。
+    case system
+    case light
+    case dark
+
+    var label: String {
+        switch self {
+        case .system: "跟隨系統"
+        case .light: "淺色"
+        case .dark: "深色"
+        }
+    }
+
+    /// 跟隨系統時為 nil，由 AppKit 依系統外觀決定。
+    var nsAppearance: NSAppearance? {
+        switch self {
+        case .system: nil
+        case .light: NSAppearance(named: .aqua)
+        case .dark: NSAppearance(named: .darkAqua)
+        }
+    }
+
+    /// 讀取保存值；沒有保存過或值無法辨識時使用預設值。
+    static func saved(in defaults: UserDefaults = .standard) -> AppAppearance {
+        defaults.string(forKey: AppSettingsKeys.appearance).flatMap(AppAppearance.init(rawValue:))
+            ?? AppSettingsDefaults.appearance
+    }
+
+    /// 套用到所有視窗，含設定視窗與 sheet。
+    ///
+    /// 不用 SwiftUI 的 `preferredColorScheme`：它只作用於套用的那個視窗，
+    /// 且從指定值改回 nil 時不一定會恢復跟隨系統。
+    @MainActor
+    func applyToApplication() {
+        NSApplication.shared.appearance = nsAppearance
+    }
 }
 
 /// 設定遷移

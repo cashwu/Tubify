@@ -198,6 +198,32 @@ The settings interface SHALL visibly identify an empty download command or a com
 
 ---
 
+### Requirement: Appearance selection
+
+The settings interface SHALL offer three appearances: follow system (default), light, and dark. The selection SHALL apply to every application window immediately and SHALL persist across launches. The saved appearance SHALL be applied before any window appears.
+
+#### Scenario: Select a fixed appearance
+
+- **WHEN** the user selects light or dark in settings
+- **THEN** the main window, settings window, and sheets switch immediately and keep that appearance regardless of the macOS appearance
+
+#### Scenario: Follow the system appearance
+
+- **WHEN** the user selects follow system, including after a fixed appearance
+- **THEN** all windows match the current macOS appearance and change with it
+
+#### Scenario: Relaunch with a saved appearance
+
+- **WHEN** the application launches with a saved appearance that differs from macOS
+- **THEN** windows first appear in the saved appearance without flashing the system appearance
+
+#### Scenario: Missing or unrecognized saved appearance
+
+- **WHEN** no appearance is saved or the saved value is not recognized
+- **THEN** the application follows the system appearance
+
+---
+
 ### Requirement: Media selection window sizing
 
 The media selection window height SHALL be 75% of the main window height, and MUST NOT be less than 250 points, so that the list of subtitle and audio options scales with the main window instead of a content-based estimate.
@@ -324,6 +350,7 @@ When a task with a custom name finishes downloading and passes the premiere leng
 - 2026-07-13-improve-download-ui-workflows（詳見 [completed-tasks.md](../completed-tasks.md)）
 - 媒體選擇視窗高度（commit `63d9f63`，未經 OpenSpec 流程，需求由實作反推整理）
 - 2026-11-07-rename-download-title（[設計](../design/2026-11-07-rename-download-title.md)、[任務](../task/2026-11-07-rename-download-title.md)）
+- 外觀切換（2026-12-24，直接實作，無獨立設計文件）
 
 ## 對應程式碼
 

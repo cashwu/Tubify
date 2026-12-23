@@ -31,6 +31,9 @@ struct SettingsView: View {
     @AppStorage(AppSettingsKeys.autoRemoveCompleted)
     private var autoRemoveCompleted: Bool = AppSettingsDefaults.autoRemoveCompleted
 
+    @AppStorage(AppSettingsKeys.appearance)
+    private var appearance: AppAppearance = AppSettingsDefaults.appearance
+
     @State private var showingFolderPicker = false
     @State private var ytdlpStatus: YTDLPStatus = .checking
     @State private var ffmpegStatus: FFmpegStatus = .checking
@@ -180,6 +183,26 @@ struct SettingsView: View {
                     Toggle("下載完成後自動從列表移除", isOn: $autoRemoveCompleted)
                 } header: {
                     Text("下載")
+                }
+
+                // 外觀
+                Section {
+                    Picker("外觀", selection: $appearance) {
+                        ForEach(AppAppearance.allCases, id: \.self) { appearance in
+                            Text(appearance.label).tag(appearance)
+                        }
+                    }
+                    .pickerStyle(.radioGroup)
+                    .labelsHidden()
+                    .onChange(of: appearance) { _, newValue in
+                        newValue.applyToApplication()
+                    }
+                } header: {
+                    Text("外觀")
+                } footer: {
+                    Text("選擇後立即套用到所有視窗。選擇跟隨系統時，App 隨 macOS 的深淺色設定切換。")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
                 }
 
                 // 關於

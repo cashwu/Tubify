@@ -31,20 +31,28 @@ struct TubifyApp: App {
 
 class AppDelegate: NSObject, NSApplicationDelegate {
     private let initializeNotificationService: () -> Void
+    private let applySavedAppearance: @MainActor () -> Void
 
     override init() {
         initializeNotificationService = { _ = NotificationService.shared }
+        applySavedAppearance = { AppAppearance.saved().applyToApplication() }
         super.init()
     }
 
-    init(initializeNotificationService: @escaping () -> Void) {
+    init(
+        initializeNotificationService: @escaping () -> Void,
+        applySavedAppearance: @escaping @MainActor () -> Void = {}
+    ) {
         self.initializeNotificationService = initializeNotificationService
+        self.applySavedAppearance = applySavedAppearance
         super.init()
     }
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         // 必須早於 DownloadManager／SettingsView 讀取設定
         AppSettingsMigrator.migrate()
+        // 視窗出現前就要套用，否則系統與 App 深淺色不同時，啟動瞬間會先閃過系統外觀
+        applySavedAppearance()
         initializeNotificationService()
     }
 
