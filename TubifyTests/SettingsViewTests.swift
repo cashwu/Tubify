@@ -27,7 +27,7 @@ final class AppAppearanceTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suiteName = "AppAppearanceTests.\(UUID().uuidString)"
+        suiteName = temporaryDefaultsSuite("AppAppearanceTests")
         defaults = UserDefaults(suiteName: suiteName)
     }
 

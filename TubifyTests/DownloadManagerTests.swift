@@ -39,7 +39,7 @@ final class DownloadManagerTests: XCTestCase {
         mockYTDLPService = MockYTDLPService()
         mockNotificationService = MockNotificationService()
         metadataLogMessages = []
-        defaultsSuiteName = "DownloadManagerTests.\(UUID().uuidString)"
+        defaultsSuiteName = temporaryDefaultsSuite("DownloadManagerTests")
         defaults = try XCTUnwrap(UserDefaults(suiteName: defaultsSuiteName))
         manager = DownloadManager(
             persistenceService: mockPersistence,

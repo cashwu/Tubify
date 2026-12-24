@@ -22,7 +22,7 @@ final class DownloadManagerRenameTests: XCTestCase {
         mockMetadataService = MockYouTubeMetadataService()
         mockYTDLPService = MockYTDLPService()
         mockNotificationService = MockNotificationService()
-        defaultsSuiteName = "DownloadManagerRenameTests.\(UUID().uuidString)"
+        defaultsSuiteName = temporaryDefaultsSuite("DownloadManagerRenameTests")
         defaults = try XCTUnwrap(UserDefaults(suiteName: defaultsSuiteName))
         directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("DownloadManagerRenameTests-\(UUID().uuidString)", isDirectory: true)

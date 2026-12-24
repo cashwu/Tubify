@@ -101,7 +101,7 @@ final class AppSettingsMigratorTests: XCTestCase {
     // MARK: - UserDefaults 實際寫入測試
 
     private func makeIsolatedDefaults() throws -> (UserDefaults, String) {
-        let suiteName = "AppSettingsMigratorTests.\(UUID().uuidString)"
+        let suiteName = temporaryDefaultsSuite("AppSettingsMigratorTests")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         return (defaults, suiteName)
     }
@@ -154,4 +154,21 @@ final class AppSettingsMigratorTests: XCTestCase {
 
         XCTAssertEqual(defaults.string(forKey: AppSettingsKeys.downloadCommand), afterFirst)
     }
+}
+
+/// 測試用偏好設定的目錄，測試行程結束時整個刪除。
+///
+/// 不用一般的 suite 名稱：它的 plist 會寫進 `~/Library/Preferences`，`removePersistentDomain` 只清空內容，
+/// 刪檔後系統仍會補寫空檔，每跑一次測試就多留一批。
+private let temporaryDefaultsDirectory: URL = {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("TubifyTests-defaults-\(UUID().uuidString)", isDirectory: true)
+    try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    atexit { try? FileManager.default.removeItem(at: temporaryDefaultsDirectory) }
+    return directory
+}()
+
+/// 每次呼叫都不同的 suite 名稱。名稱是絕對路徑，plist 因此寫在暫存目錄。
+func temporaryDefaultsSuite(_ label: String) -> String {
+    temporaryDefaultsDirectory.appendingPathComponent("\(label)-\(UUID().uuidString)").path
 }
