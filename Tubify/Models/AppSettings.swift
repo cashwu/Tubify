@@ -8,6 +8,7 @@ enum AppSettingsKeys {
     static let maxConcurrentDownloads = "maxConcurrentDownloads"
     static let autoRemoveCompleted = "autoRemoveCompleted"
     static let appearance = "appearance"
+    static let youtubeDirectConnection = "youtubeDirectConnection"
 }
 
 /// App 預設設定值
@@ -43,6 +44,7 @@ enum AppSettingsDefaults {
     static let maxConcurrentDownloads: Int = 2 // 最大同時下載數量（1-5）
     static let autoRemoveCompleted: Bool = false // 下載完成後保留在列表中
     static let appearance: AppAppearance = .system
+    static let youtubeDirectConnection: Bool = false
 }
 
 /// App 所有視窗的深淺色。raw value 會寫進 UserDefaults，改名會讓使用者的選擇失效。
