@@ -27,6 +27,8 @@
 * **日常測試必須 100% 離線且零外部副作用**：不得執行真實的 yt-dlp、連線 YouTube 或其他網站、讀取 Safari cookies，也不得讀寫真實的任務持久化目錄（`~/Library/Application Support/Tubify/`）、日誌目錄、`~/Downloads/` 或使用者的 `UserDefaults.standard`。
 * **透過可注入介面隔離外部邊界**：
   * yt-dlp 執行檔：`YTDLPService(ytdlpPathProvider:)` 指向測試暫時目錄中的 shell script fixture，由 fixture 記錄 argv、模擬輸出、失敗與長時間執行（參考 `YTDLPServiceTests` 的 `YTDLPFixture`）。
+  * yt-dlp 的額外環境變數：`YTDLPService` 與 `YouTubeMetadataService` 的 `init(processEnvironmentProvider:)`，預設 nil，測試建立的 service 因此不讀使用者的設定，也不連網。
+  * 直接連線：`YouTubeDirectConnection(isEnabled:resolveAddresses:timing:makeListener:log:)` 注入開關、解析結果、時間上限、listener 與日誌；不使用讀取正式設定並連線 Cloudflare 的 `shared`（參考 `YouTubeDirectConnectionTests`）。
   * `DownloadManager`：以 `init(persistenceService:metadataService:ytdlpService:notificationService:fileInspector:)` 注入 `MockPersistenceService` 與各服務的 mock。
   * 設定：使用 `UserDefaults(suiteName:)` 建立獨立 suite，測試結束移除；檔案使用 `FileManager.default.temporaryDirectory` 下的唯一目錄，測試結束刪除。
   * 時間、延遲（例如重試 backoff）：注入可控制的替代實作，不在測試中真的等待正式秒數。

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-媒體下載 HTTP 403 的有界完整 process 重試、取消與 cookies contract、重試後的孤兒中間檔清理，以及單一影片元資料查詢的暫時性失敗處理。
+媒體下載 HTTP 403 的有界完整 process 重試、取消與 cookies contract、取消不呈現為失敗、重試後的孤兒中間檔清理，以及單一影片元資料查詢的暫時性失敗處理。
 
 ## Requirements
 
@@ -100,6 +100,23 @@ initial attempt 在 0 秒收到 403，系統等待 2 秒後執行 retry 1；retr
 - **THEN** 系統 SHALL 只取消目前 active operation，並終止其 active process
 - **AND** 舊 operation SHALL 在下一個 process 前被辨識為 stale 並拋出 `YTDLPError.cancelled`
 - **AND** 舊 operation MUST NOT 清除、覆寫或誤讀新 operation 的 cancellation state
+
+### Requirement: 取消不呈現為失敗
+
+下載以 `YTDLPError.cancelled` 結束時，系統 SHALL 保留任務目前的狀態，MUST NOT 將任務改為失敗或送出失敗通知。原因：取消由使用者的操作（取消、暫停、移除、清除全部）造成，不是下載失敗；舊流程結束時任務可能已被恢復成等待中，或已移除而狀態仍是下載中，不能只靠狀態判斷。
+
+#### Scenario: 暫停後立即恢復
+
+- **GIVEN** 使用者暫停下載中的任務，並在舊流程結束前恢復，任務已是等待中
+- **WHEN** 舊流程以 `YTDLPError.cancelled` 結束
+- **THEN** 任務 SHALL 維持等待中並重新下載
+- **AND** 系統 MUST NOT 送出失敗通知
+
+#### Scenario: 下載中移除任務
+
+- **GIVEN** 使用者移除下載中的任務
+- **WHEN** 舊流程以 `YTDLPError.cancelled` 結束
+- **THEN** 系統 MUST NOT 送出失敗通知
 
 ### Requirement: 跨 process 重試後的孤兒中間檔清理
 
@@ -308,6 +325,7 @@ POSIX `unlink` 對目錄以 `EPERM` 失敗且目錄完好，且與該目錄是�
 ## 來源 change
 
 - 2026-08-02-retry-transient-download-403、2026-08-21-cleanup-orphaned-part-files（詳見 [completed-tasks.md](../completed-tasks.md)）
+- 2026-12-24-youtube-direct-connection：新增「取消不呈現為失敗」（[設計](../design/2026-12-24-youtube-direct-connection.md) R11）
 
 ## 對應程式碼
 

@@ -195,7 +195,9 @@ typealias DownloadOperationID = UUID
 
 /// yt-dlp 服務
 actor YTDLPService {
-    static let shared = YTDLPService()
+    static let shared = YTDLPService(
+        processEnvironmentProvider: { await YouTubeDirectConnection.shared.processEnvironment(for: $0) }
+    )
     private static let pipeDrainTimeout: TimeInterval = 1
 
     /// yt-dlp player client 集合的單一事實來源：媒體選項查詢與下載範本注入都只從這裡取值。
@@ -204,14 +206,20 @@ actor YTDLPService {
     static let youtubeExtractorArguments: [String] = ["--extractor-args", youtubePlayerClientArgumentValue]
 
     private let ytdlpPathProvider: (() async -> String?)?
+    /// 每次啟動 yt-dlp 前依 URL 取得要加入的環境變數；nil 時不加入，測試因此不讀使用者的設定，也不連網。
+    private let processEnvironmentProvider: (@Sendable (String) async -> [String: String])?
     private var runningProcesses: [DownloadOperationID: Process] = [:]
     private var activeDownloadOperations: [UUID: DownloadOperationID] = [:]
     /// 最近一次下載的輸出檔確定由該次下載產生的任務
     private var producedOutputTaskIDs: Set<UUID> = []
     private var cancelledOperationIDs: Set<DownloadOperationID> = []
 
-    init(ytdlpPathProvider: (() async -> String?)? = nil) {
+    init(
+        ytdlpPathProvider: (() async -> String?)? = nil,
+        processEnvironmentProvider: (@Sendable (String) async -> [String: String])? = nil
+    ) {
         self.ytdlpPathProvider = ytdlpPathProvider
+        self.processEnvironmentProvider = processEnvironmentProvider
     }
 
     /// 尋找 yt-dlp 可執行檔路徑
@@ -1001,6 +1009,10 @@ actor YTDLPService {
         // 禁用 Python 輸出緩衝，確保 yt-dlp 的進度輸出能即時傳送
         // 當 stdout 被 pipe 時，Python 預設使用塊緩衝，導致進度無法即時更新
         environment["PYTHONUNBUFFERED"] = "1"
+        // 必須在登記 runningProcesses 之前取得：登記後才 await，這期間取消會對尚未啟動的 Process 呼叫 terminate() 而當掉
+        if let processEnvironmentProvider {
+            environment.merge(await processEnvironmentProvider(url)) { _, new in new }
+        }
         process.environment = environment
 
         let outputPipe = Pipe()

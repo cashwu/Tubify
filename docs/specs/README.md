@@ -1,6 +1,6 @@
 # Tubify 功能規格
 
-本目錄是 Tubify 目前生效的行為規格，由過去的 OpenSpec／Cash 流程累積的 8 份 capability spec 整理而來。每份規格由 Requirement 與 Scenario（WHEN／THEN）組成，是實作與測試的依據。
+本目錄是 Tubify 目前生效的行為規格，共 9 份：8 份由過去的 OpenSpec／Cash 流程累積的 capability spec 整理而來，`youtube-direct-connection` 為之後新增。每份規格由 Requirement 與 Scenario（WHEN／THEN）組成，是實作與測試的依據。
 
 各規格是怎麼演進出來的、當時完成了哪些 task，見 [`../completed-tasks.md`](../completed-tasks.md)。
 
@@ -25,7 +25,8 @@
 
 | 規格 | 內容 |
 | ---- | ---- |
-| [download-reliability](download-reliability.md) | video-data HTTP 403 的有界完整 process 重試（2／5／10 秒）、取消與 cookies contract、重試後的孤兒中間檔清理 |
+| [download-reliability](download-reliability.md) | video-data HTTP 403 的有界完整 process 重試（2／5／10 秒）、取消與 cookies contract、取消不呈現為失敗、重試後的孤兒中間檔清理 |
+| [youtube-direct-connection](youtube-direct-connection.md) | 選用的「YouTube 下載直接連線」：以 DoH 查真實 IP，經本機直連 proxy 提供給 yt-dlp；查詢失敗時退回原路徑 |
 | [youtube-post-live-replay](youtube-post-live-replay.md) | `post_live` 回放的可下載判定、`This live event has ended.` 視為暫態、手動重試；首播倒數錯誤（`Premieres in`、`Premiere will begin`）視為尚未首播 |
 
 ### 介面

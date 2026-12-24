@@ -186,13 +186,21 @@ enum MetadataError: Error, LocalizedError {
 
 /// YouTube Metadata 服務
 actor YouTubeMetadataService {
-    static let shared = YouTubeMetadataService()
+    static let shared = YouTubeMetadataService(
+        processEnvironmentProvider: { await YouTubeDirectConnection.shared.processEnvironment(for: $0) }
+    )
 
-    /// 測試用的 yt-dlp 路徑接縫；正式程式碼一律使用 `shared`，其 provider 為 nil。
+    /// 測試用的 yt-dlp 路徑接縫；正式程式碼一律使用 `shared`，這個 provider 為 nil。
     private let ytdlpPathProvider: (() async -> String?)?
+    /// 每次啟動 yt-dlp 前依 URL 取得要加入的環境變數；nil 時不加入，測試因此不讀使用者的設定，也不連網。
+    private let processEnvironmentProvider: (@Sendable (String) async -> [String: String])?
 
-    init(ytdlpPathProvider: (() async -> String?)? = nil) {
+    init(
+        ytdlpPathProvider: (() async -> String?)? = nil,
+        processEnvironmentProvider: (@Sendable (String) async -> [String: String])? = nil
+    ) {
         self.ytdlpPathProvider = ytdlpPathProvider
+        self.processEnvironmentProvider = processEnvironmentProvider
     }
 
     /// actor 內全部 yt-dlp 路徑解析的單一入口。
@@ -203,15 +211,18 @@ actor YouTubeMetadataService {
         return await YTDLPService.shared.findYTDLPPath()
     }
 
-    /// 設定子進程的環境變數，確保可以找到 node 等工具
+    /// 設定子進程的環境變數，確保可以找到 node 等工具，並加入直接連線所需的變數
     /// macOS app 從 Finder 啟動時不會繼承 shell 的 PATH
-    private func configureProcessEnvironment(_ process: Process) {
+    private func configureProcessEnvironment(_ process: Process, url: String) async {
         var environment = ProcessInfo.processInfo.environment
         let additionalPaths = ["/opt/homebrew/bin", "/usr/local/bin"]
         if let existingPath = environment["PATH"] {
             environment["PATH"] = additionalPaths.joined(separator: ":") + ":" + existingPath
         } else {
             environment["PATH"] = additionalPaths.joined(separator: ":") + ":/usr/bin:/bin"
+        }
+        if let processEnvironmentProvider {
+            environment.merge(await processEnvironmentProvider(url)) { _, new in new }
         }
         process.environment = environment
     }
@@ -234,12 +245,12 @@ actor YouTubeMetadataService {
 
         // 第一次一律不帶 cookies：帶上帳號 cookies 時 YouTube 可能只給 SABR 串流，
         // yt-dlp 只剩圖片格式而讓 -J 以「Requested format is not available」失敗，公開影片卻不需要登入
-        var result = try await runYTDLPProcess(ytdlpPath: ytdlpPath, arguments: baseArguments + [url])
+        var result = try await runYTDLPProcess(url: url, ytdlpPath: ytdlpPath, arguments: baseArguments + [url])
         if result.exitCode != 0,
            YTDLPService.indicatesLoginRequired(message: result.errorMessage),
            !cookiesArguments.isEmpty {
             TubifyLogger.ytdlp.info("影片資訊查詢失敗（疑似需要登入），改帶 cookies 重試: \(url)")
-            result = try await runYTDLPProcess(ytdlpPath: ytdlpPath, arguments: baseArguments + cookiesArguments + [url])
+            result = try await runYTDLPProcess(url: url, ytdlpPath: ytdlpPath, arguments: baseArguments + cookiesArguments + [url])
         }
 
         if result.exitCode != 0 {
@@ -265,6 +276,7 @@ actor YouTubeMetadataService {
         TubifyLogger.ytdlp.info("獲取播放清單資訊: \(url)")
 
         let result = try await runYTDLPProcess(
+            url: url,
             ytdlpPath: ytdlpPath,
             arguments: ["--flat-playlist", "-J"] + cookiesArguments + [url]
         )
@@ -488,6 +500,7 @@ actor YouTubeMetadataService {
         // 第一次一律不帶 cookies：帶上帳號 cookies 會讓 yt-dlp 改用不回傳 subtitles 的
         // client，公開影片的使用者上傳字幕會因此從查詢結果中消失
         let firstOutcome = try await runMediaOptionsInvocation(
+            url: url,
             ytdlpPath: ytdlpPath,
             arguments: baseArguments + [url]
         )
@@ -503,6 +516,7 @@ actor YouTubeMetadataService {
 
             TubifyLogger.ytdlp.info("媒體選項查詢失敗（疑似需要登入），改帶 cookies 重試: \(url)")
             let retryOutcome = try await runMediaOptionsInvocation(
+                url: url,
                 ytdlpPath: ytdlpPath,
                 arguments: baseArguments + cookiesArguments + [url]
             )
@@ -525,10 +539,11 @@ actor YouTubeMetadataService {
     /// 執行一次媒體選項查詢並解析其輸出。
     /// 找不到 process 無法啟動時直接拋出既有的 `MetadataError.fetchFailed`。
     private func runMediaOptionsInvocation(
+        url: String,
         ytdlpPath: String,
         arguments: [String]
     ) async throws -> MediaOptionsInvocationOutcome {
-        let result = try await runYTDLPProcess(ytdlpPath: ytdlpPath, arguments: arguments)
+        let result = try await runYTDLPProcess(url: url, ytdlpPath: ytdlpPath, arguments: arguments)
         if result.exitCode != 0 {
             return .failed(message: result.errorMessage)
         }
@@ -555,13 +570,14 @@ actor YouTubeMetadataService {
     /// 執行一次 yt-dlp process 並收集輸出。process 無法啟動時拋出 `MetadataError.fetchFailed`；
     /// 非 0 exit code 不拋出，由呼叫端決定是否重試。
     private func runYTDLPProcess(
+        url: String,
         ytdlpPath: String,
         arguments: [String]
     ) async throws -> (exitCode: Int32, output: Data, errorMessage: String) {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: ytdlpPath)
         process.arguments = arguments
-        configureProcessEnvironment(process)
+        await configureProcessEnvironment(process, url: url)
 
         let pipe = Pipe()
         let errorPipe = Pipe()

@@ -1588,6 +1588,48 @@ final class DownloadManagerTests: XCTestCase {
         XCTAssertTrue(trashedPaths.isEmpty)
     }
 
+    // MARK: - 下載等待中取消（E25，docs/design/2026-12-24-youtube-direct-connection.md §5）
+
+    /// 舊流程的 cancelled 晚於「恢復」才到達：此時狀態已是 pending，不可被改成失敗。
+    func testE25_CancelledFlowAfterPauseAndResumeDownloadsAgain() async {
+        let task = createTestTask(url: "https://www.youtube.com/watch?v=abc", title: "影片", status: .pending)
+        manager.tasks = [task]
+        mockYTDLPService.errorAfterWaiting = YTDLPError.cancelled
+        mockYTDLPService.beforeReturn = { @MainActor in
+            // 只在第一次下載時暫停並恢復
+            guard self.mockYTDLPService.downloadedURLs.count == 1 else { return }
+            await self.manager.pauseTask(task)
+            self.manager.resumeTask(task)
+        }
+
+        manager.startDownloadQueue()
+        let completed = await waitUntil(timeout: 5) { task.status == .completed }
+
+        XCTAssertTrue(completed, "恢復的任務應重新下載，實際狀態：\(task.status)")
+        XCTAssertEqual(mockYTDLPService.downloadedURLs.count, 2)
+        XCTAssertNil(task.errorMessage)
+        XCTAssertTrue(mockNotificationService.failedNotifications.isEmpty)
+    }
+
+    /// 移除不會改變任務物件的狀態（仍是 downloading），不可因此送出失敗通知。
+    func testE25_CancelledFlowAfterRemovalSendsNoFailureNotification() async {
+        let task = createTestTask(url: "https://www.youtube.com/watch?v=abc", title: "影片", status: .pending)
+        manager.tasks = [task]
+        mockYTDLPService.errorAfterWaiting = YTDLPError.cancelled
+        mockYTDLPService.beforeReturn = { @MainActor in await self.manager.removeTask(task) }
+
+        manager.startDownloadQueue()
+        // 佇列結束代表下載流程已完全退出
+        let finished = await waitUntil(timeout: 5) {
+            !self.mockYTDLPService.downloadedURLs.isEmpty && !self.manager.isDownloading
+        }
+
+        XCTAssertTrue(finished)
+        XCTAssertTrue(manager.tasks.isEmpty)
+        XCTAssertNotEqual(task.status, .failed)
+        XCTAssertTrue(mockNotificationService.failedNotifications.isEmpty)
+    }
+
     func testPremiereDownloadUsesCommandCapturedAtStartForDurationCheck() async {
         // Arrange：以截短指令開始下載，下載途中指令被改回一般指令
         let url = "https://www.youtube.com/watch?v=SHboSN92Hrs"
@@ -2686,6 +2728,8 @@ final class MockYTDLPService: YTDLPServiceProtocol {
     var didProduceOutputFile = true
     /// 下載回傳前執行，用來模擬下載途中發生的事件
     var beforeReturn: (() async -> Void)?
+    /// `beforeReturn` 結束後拋出一次的錯誤，用來模擬下載等待中被取消
+    var errorAfterWaiting: Error?
 
     func didProduceOutputFile(taskId: UUID) async -> Bool {
         didProduceOutputFile
@@ -2707,6 +2751,10 @@ final class MockYTDLPService: YTDLPServiceProtocol {
         }
         onProgress(1)
         await beforeReturn?()
+        if let error = errorAfterWaiting {
+            errorAfterWaiting = nil
+            throw error
+        }
         return outputPath
     }
 

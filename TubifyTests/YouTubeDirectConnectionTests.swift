@@ -3,7 +3,7 @@ import Network
 import XCTest
 @testable import Tubify
 
-/// 直連 proxy 測試。編號 E1～E11、E20～E23 對應 docs/design/2026-12-24-youtube-direct-connection.md §5。
+/// 直連 proxy 測試，以及它和 `YTDLPService` 的串接。編號 E1～E13、E15、E20～E23 對應 docs/design/2026-12-24-youtube-direct-connection.md §5。
 ///
 /// 上游是測試自己開的 loopback listener，解析結果一律注入，不連網。
 /// DoH 的實際連線、「不使用系統 proxy」與背景活動（`beginActivity`）的開始與釋放不在涵蓋範圍內。
@@ -428,7 +428,152 @@ final class YouTubeDirectConnectionTests: XCTestCase {
     }
 }
 
+// MARK: - 下載串接
+
+extension YouTubeDirectConnectionTests {
+    /// fixture 只從繼承的環境變數得知 proxy，`media.test` 又是系統 DNS 查不到的名稱，
+    /// 所以拿到上游內容就代表下載確實經過直連 proxy。
+    func testE12_DownloadGoesThroughInheritedProxy() async throws {
+        let content = Data("video from upstream".utf8)
+        let upstream = try Upstream { socket, _ in
+            // 讀完 request header 才回應，否則關閉時會以 RST 丟掉還沒送達的內容
+            while !["\r\n", ""].contains(socket.readLine()) {}
+            socket.send(Data("HTTP/1.1 200 OK\r\nContent-Length: \(content.count)\r\nConnection: close\r\n\r\n".utf8))
+            socket.send(content)
+        }
+        let fixture = try DownloadFixture(mediaURL: "http://media.test:\(upstream.port)/\(upstream.token)")
+        defer { fixture.remove() }
+        inheritConflictingProxyEnvironment()
+
+        let outputPath = try await fixture.download(through: makeConnection())
+
+        XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: outputPath)), content)
+        XCTAssertEqual(upstream.acceptedCount, 1)
+    }
+
+    func testE13_FailedLookupLeavesProcessUnchanged() async throws {
+        let fixture = try DownloadFixture()
+        defer { fixture.remove() }
+
+        _ = try await fixture.download(through: makeConnection(isEnabled: { false }))
+        _ = try await fixture.download(through: makeConnection(resolver: StubResolver { _ in throw URLError(.timedOut) }))
+
+        let disabled = try XCTUnwrap(fixture.invocation(1))
+        let failedLookup = try XCTUnwrap(fixture.invocation(2))
+        XCTAssertEqual(failedLookup.environment, disabled.environment)
+        XCTAssertEqual(failedLookup.arguments, disabled.arguments)
+        for name in ["https_proxy", "http_proxy", "no_proxy"] {
+            // 執行測試的環境可能本來就設了 proxy，這時要原樣繼承
+            XCTAssertEqual(failedLookup.environment[name], ProcessInfo.processInfo.environment[name])
+        }
+    }
+
+    /// 取消時 process 還沒啟動，太早登記會對它呼叫 `terminate()` 而當掉。
+    func testE15_CancelDuringLookupNeverLaunchesProcess() async throws {
+        let fixture = try DownloadFixture()
+        defer { fixture.remove() }
+        let (gate, openGate) = AsyncStream.makeStream(of: Void.self)
+        let resolver = StubResolver { _ in
+            for await _ in gate {}
+            return ["127.0.0.1"]
+        }
+        let connection = YouTubeDirectConnection(
+            isEnabled: { true }, resolveAddresses: { try await resolver.resolve($0) },
+            timing: .init(lookup: .seconds(10)), log: { _ in }
+        )
+        let service = fixture.makeService(connection)
+        let taskID = UUID()
+        let download = Task { try await fixture.download(with: service, taskID: taskID) }
+        let deadline = ContinuousClock.now + .seconds(5)
+        while resolver.hosts.isEmpty, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(resolver.hosts, ["www.youtube.com"], "取消前必須已經在等待事前檢查")
+
+        await service.cancel(taskId: taskID)
+        openGate.finish()
+
+        do {
+            _ = try await download.value
+            XCTFail("取消後應拋出 cancelled")
+        } catch YTDLPError.cancelled {
+            // 預期路徑
+        }
+        XCTAssertNil(fixture.invocation(1))
+    }
+}
+
 // MARK: - 測試工具
+
+extension XCTestCase {
+    /// 模擬 App 啟動時就繼承了別的 proxy 設定，直接連線的變數必須覆蓋它們；測試結束時還原。
+    func inheritConflictingProxyEnvironment() {
+        for (name, value) in ["https_proxy": "http://127.0.0.1:9", "http_proxy": "http://127.0.0.1:9", "no_proxy": "media.test"] {
+            let original = ProcessInfo.processInfo.environment[name]
+            setenv(name, value, 1)
+            addTeardownBlock {
+                if let original { setenv(name, original, 1) } else { unsetenv(name) }
+            }
+        }
+    }
+}
+
+/// 假的 yt-dlp：記錄每次收到的環境變數與引數；有 `mediaURL` 時以繼承的 `https_proxy` 抓取，否則只產生空檔。
+private struct DownloadFixture {
+    private let directory: URL
+    private var executable: URL { directory.appendingPathComponent("yt-dlp-fixture") }
+
+    init(mediaURL: String? = nil) throws {
+        directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Tubify-DirectConnection-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let fetch = mediaURL.map { #"curl -sS -m 10 -x "$https_proxy" --proxytunnel '\#($0)' -o video.mp4 || exit 1"# }
+        // 工作目錄是 outputDirectory，也就是 `directory`
+        let script = """
+        #!/bin/sh
+        n=1
+        while [ -e "$n.args" ]; do n=$((n + 1)); done
+        env > "$n.env"
+        printf '%s\\n' "$@" > "$n.args"
+        \(fetch ?? ": > video.mp4")
+        printf 'FINAL_PATH:%s\\n' "$PWD/video.mp4"
+        """
+        try script.write(to: executable, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+    }
+
+    func remove() { try? FileManager.default.removeItem(at: directory) }
+
+    func makeService(_ connection: YouTubeDirectConnection) -> YTDLPService {
+        let path = executable.path
+        return YTDLPService(
+            ytdlpPathProvider: { path },
+            processEnvironmentProvider: { await connection.processEnvironment(for: $0) }
+        )
+    }
+
+    func download(through connection: YouTubeDirectConnection) async throws -> String {
+        try await download(with: makeService(connection), taskID: UUID())
+    }
+
+    func download(with service: YTDLPService, taskID: UUID) async throws -> String {
+        try await service.download(
+            taskId: taskID, url: "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
+            commandTemplate: "yt-dlp $youtubeUrl", outputDirectory: directory.path, onProgress: { _ in }
+        )
+    }
+
+    /// 第 `index` 次（從 1 開始）啟動時收到的內容；沒有啟動時回傳 nil。
+    func invocation(_ index: Int) -> (environment: [String: String], arguments: [String])? {
+        func lines(_ name: String) -> [String]? {
+            try? String(contentsOf: directory.appendingPathComponent(name), encoding: .utf8).components(separatedBy: "\n")
+        }
+        guard let environment = lines("\(index).env"), let arguments = lines("\(index).args") else { return nil }
+        let pairs = environment.compactMap { line -> (String, String)? in
+            guard let separator = line.firstIndex(of: "=") else { return nil }
+            return (String(line[..<separator]), String(line[line.index(after: separator)...]))
+        }
+        return (Dictionary(pairs, uniquingKeysWith: { _, last in last }), arguments)
+    }
+}
 
 private extension YouTubeDirectConnectionTests {
     func makeConnection(

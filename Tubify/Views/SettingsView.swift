@@ -31,6 +31,9 @@ struct SettingsView: View {
     @AppStorage(AppSettingsKeys.autoRemoveCompleted)
     private var autoRemoveCompleted: Bool = AppSettingsDefaults.autoRemoveCompleted
 
+    @AppStorage(AppSettingsKeys.youtubeDirectConnection)
+    private var youtubeDirectConnection: Bool = AppSettingsDefaults.youtubeDirectConnection
+
     @AppStorage(AppSettingsKeys.appearance)
     private var appearance: AppAppearance = AppSettingsDefaults.appearance
 
@@ -181,6 +184,13 @@ struct SettingsView: View {
 
                     // 自動移除已完成的下載
                     Toggle("下載完成後自動從列表移除", isOn: $autoRemoveCompleted)
+
+                    // YouTube 下載直接連線
+                    Toggle("YouTube 下載直接連線", isOn: $youtubeDirectConnection)
+
+                    Text("直接查詢 YouTube 的真實位址（使用 Cloudflare 1.1.1.1），不受系統 DNS 影響。適合 DNS 會把 YouTube 導到其他國家的情況；只能在國外觀看的影片可能無法下載。")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
                 } header: {
                     Text("下載")
                 }

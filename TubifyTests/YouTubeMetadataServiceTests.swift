@@ -319,6 +319,43 @@ final class YouTubeMetadataServiceTests: XCTestCase {
         }
     }
 
+    // MARK: - 直接連線的環境變數
+
+    /// E14（docs/design/2026-12-24-youtube-direct-connection.md §5）：三種查詢，
+    /// 以及帶 cookies 的第二次查詢，都要收到直連 proxy 的環境變數。
+    func testE14_EveryQueryReceivesDirectConnectionEnvironment() async throws {
+        let fixture = try makeMetadataFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        inheritConflictingProxyEnvironment()
+        let loginRequired = "ERROR: [youtube] abc123: Sign in to confirm your age"
+        try fixture.setCall(1, exitCode: 1, stderr: loginRequired)
+        try fixture.setCall(2, exitCode: 0, stdout: Self.videoInfoJSON)
+        try fixture.setCall(3, exitCode: 0, stdout: #"{"id": "PL1", "title": "清單", "entries": []}"#)
+        try fixture.setCall(4, exitCode: 1, stderr: loginRequired)
+        try fixture.setCall(5, exitCode: 0)
+        let connection = YouTubeDirectConnection(
+            isEnabled: { true }, resolveAddresses: { _ in ["127.0.0.1"] }, log: { _ in }
+        )
+        let service = YouTubeMetadataService(
+            ytdlpPathProvider: { fixture.executable.path },
+            processEnvironmentProvider: { await connection.processEnvironment(for: $0) }
+        )
+
+        _ = try await service.fetchVideoInfo(url: Self.mediaOptionsURL, cookiesArguments: Self.cookiesArguments)
+        _ = try await service.fetchPlaylistInfo(url: "https://www.youtube.com/playlist?list=PL1", cookiesArguments: [])
+        _ = try await service.fetchMediaOptions(url: Self.mediaOptionsURL, cookiesArguments: Self.cookiesArguments)
+
+        let expected = await connection.processEnvironment(for: Self.mediaOptionsURL)
+        XCTAssertEqual(Set(expected.keys), ["https_proxy", "http_proxy", "no_proxy"])
+        XCTAssertEqual(fixture.invocationCount, 5)
+        for index in 1...5 {
+            for (name, value) in expected {
+                XCTAssertEqual(fixture.environmentValue(name, at: index), value, "第 \(index) 次的 \(name)")
+            }
+        }
+        XCTAssertEqual(fixture.arguments(at: 5)?.contains("--cookies-from-browser"), true)
+    }
+
     // MARK: - 媒體選項兩階段 cookies 策略測試
 
     private static let mediaOptionsURL = "https://www.youtube.com/watch?v=abc123"
@@ -893,6 +930,15 @@ final class YouTubeMetadataServiceTests: XCTestCase {
             if lines.last == "" { lines.removeLast() }
             return lines
         }
+
+        /// 第 `index` 次（1-based）invocation 收到的環境變數值；未設定或該次呼叫未發生時回傳 nil。
+        func environmentValue(_ name: String, at index: Int) -> String? {
+            let file = directory.appendingPathComponent("invocation-\(index).env")
+            let text = try? String(contentsOf: file, encoding: .utf8)
+            return text?.components(separatedBy: "\n")
+                .first { $0.hasPrefix("\(name)=") }
+                .map { String($0.dropFirst(name.count + 1)) }
+        }
     }
 
     /// 建立假 yt-dlp 執行檔：逐次記錄引數，預設以 exit code 0 回傳空 JSON。
@@ -915,6 +961,7 @@ final class YouTubeMetadataServiceTests: XCTestCase {
         for arg in "$@"; do
           printf '%s\\n' "$arg" >> "$args"
         done
+        env > "$dir/invocation-$n.env"
 
         if [ -f "$dir/call-$n.stdout" ]; then
           cat "$dir/call-$n.stdout"

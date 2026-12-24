@@ -55,6 +55,7 @@ xcodebuild test -project Tubify.xcodeproj -scheme Tubify -destination 'platform=
 - **Services**（`Tubify/Services/`）：
   - `YTDLPService`：Actor，封裝 yt-dlp 程序執行與進度解析
   - `YouTubeMetadataService`：透過 yt-dlp JSON 輸出獲取影片/播放清單元資料
+  - `YouTubeDirectConnection`：Actor，選用的直接連線；決定每次啟動 yt-dlp 的環境變數，並執行本機的直連 proxy
   - `PersistenceService`：JSON 格式的任務持久化，儲存於 `~/Library/Application Support/Tubify/`
   - `NotificationService`：macOS 使用者通知
   - `PermissionService`：偵測完整磁碟存取權限（用於讀取 Safari cookies）

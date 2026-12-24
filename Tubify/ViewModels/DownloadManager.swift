@@ -1135,8 +1135,10 @@ class DownloadManager {
         } catch {
             let errorMsg = error.localizedDescription
 
-            // 如果任務已經被暫停或取消，不要覆蓋狀態
-            guard task.status != .paused && task.status != .cancelled else {
+            // 如果任務已經被暫停或取消，不要覆蓋狀態。
+            // cancelled 一律由使用者操作造成，不是失敗；此時任務可能已被恢復成等待中，或已移除而狀態仍是下載中，不能只看狀態
+            let wasCancelled = if case YTDLPError.cancelled = error { true } else { false }
+            guard !wasCancelled, task.status != .paused, task.status != .cancelled else {
                 persistenceService.saveTasks(tasks)
                 return
             }

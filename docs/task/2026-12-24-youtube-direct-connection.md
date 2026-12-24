@@ -5,8 +5,8 @@
 | 編號 | 目標 | 依賴 | 狀態 | 層級 |
 | ---- | ---- | ---- | ---- | ---- |
 | T1 | 直連 proxy 模組 | — | 已實作 | 必要 |
-| T2 | 接上 yt-dlp、設定開關與規格 | T1 | 待實作 | 必要 |
-| T3 | 真實下載驗收 | T2 | 受依賴阻擋 | 必要 |
+| T2 | 接上 yt-dlp、設定開關與規格 | T1 | 已實作 | 必要 |
+| T3 | 真實下載驗收 | T2 | 待實作 | 必要 |
 
 - [x] **T1** 直連 proxy 模組
 
@@ -37,17 +37,17 @@
 
 ---
 
-- [ ] **T2** 接上 yt-dlp、設定開關與規格
+- [x] **T2** 接上 yt-dlp、設定開關與規格
 
 **目標**：使用者可以在設定開啟直接連線，查詢與下載都會套用。
 
 **範圍**
 
-- [ ] 兩個 service 的 `init` 新增 `processEnvironmentProvider`，`shared` 傳入正式實作。
-- [ ] `executeDownload` 與 `runYTDLPProcess` 套用環境變數，後者新增 `url` 參數。`executeDownload` 在登記 `runningProcesses` 之前取得（R11，原因見計畫 §4）。
-- [ ] `DownloadManager` 收到 `YTDLPError.cancelled` 時保留任務狀態，不送失敗通知（R11）。先寫 E25 的回歸測試並確認失敗。
-- [ ] 設定頁新增開關與說明文字（R1）。
-- [ ] 新增 `docs/specs/youtube-direct-connection.md`，更新 `docs/specs/README.md`、`docs/README.md`（規格份數與術語表）、`docs/design/README.md`（含術語表）、`docs/tdd.md` §3 的可注入介面、`docs/specs/download-reliability.md` 的取消行為（R11）、`README.md` 的設定選項，以及 `AGENTS.md` 的 Services 清單。
+- [x] 兩個 service 的 `init` 新增 `processEnvironmentProvider`，`shared` 傳入正式實作。
+- [x] `executeDownload` 與 `runYTDLPProcess` 套用環境變數，後者新增 `url` 參數。`executeDownload` 在登記 `runningProcesses` 之前取得（R11，原因見計畫 §4）。
+- [x] `DownloadManager` 收到 `YTDLPError.cancelled` 時保留任務狀態，不送失敗通知（R11）。先寫 E25 的回歸測試並確認失敗。
+- [x] 設定頁新增開關與說明文字（R1）。
+- [x] 新增 `docs/specs/youtube-direct-connection.md`，更新 `docs/specs/README.md`、`docs/README.md`（規格份數與術語表）、`docs/design/README.md`（含術語表）、`docs/tdd.md` §3 的可注入介面、`docs/specs/download-reliability.md` 的取消行為（R11）、`README.md` 的設定選項，以及 `AGENTS.md` 的 Services 清單。
 
 **介面變更**：計畫 §4 的兩個 `init` 與 `shared`；`DownloadManager` 只改內部行為。
 
@@ -56,6 +56,13 @@
 **驗收**：E12～E15、E25；既有測試全部通過，並確認使用 `shared` 的測試沒有啟動 process。設定頁的排版以手動檢視確認。
 
 **驗證層級**：以 fixture 啟動真實子程序的 service 測試，是本專案日常測試中最接近真實串接的一層。正向 E12、E14，負向 E13、E15、E25（E25 以 mock service 驗證狀態），都是新增案例。
+
+**完成紀錄**（2026-12-24）
+
+- 驗收範例都有對應測試：`YouTubeDirectConnectionTests`（E12、E13、E15）、`YouTubeMetadataServiceTests`（E14）、`DownloadManagerTests`（E25）。E12、E14 另外驗證會覆蓋 App 繼承到的同名變數（R6）。
+- 把兩個 `shared` 的 provider 暫時換成會當掉的版本後執行測試，沒有觸發，確認使用 `shared` 的測試沒有啟動 process。
+- 設定頁以拋棄式測試畫成圖檢視（淺色外觀），開關與說明文字的排版正常。
+- `shared` 有沒有接上正式的直接連線，沒有自動測試（測試不得使用正式設定與連線），由 T3 的 E16、E24 驗證。
 
 ---
 
