@@ -806,6 +806,50 @@ final class YouTubeMetadataServiceTests: XCTestCase {
         XCTAssertEqual(thumbnailURL, "https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg")
     }
 
+    /// stderr 超過管道緩衝區（約 64KB）時，若等 stdout 讀完才開始讀 stderr，yt-dlp 會卡在寫入，查詢永遠不會返回。
+    func testLargeErrorOutputDoesNotBlockQuery() async throws {
+        let fixture = try makeMetadataFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        try fixture.setCall(
+            1,
+            exitCode: 0,
+            stdout: #"{"subtitles": {"zh": [{"ext": "vtt"}]}}"#,
+            stderr: String(repeating: "WARNING: [youtube] noise\n", count: 10_000)
+        )
+        let service = YouTubeMetadataService(ytdlpPathProvider: { fixture.executable.path })
+
+        let finished = expectation(description: "查詢返回")
+        let query = Task {
+            defer { finished.fulfill() }
+            return try await service.fetchMediaOptions(url: Self.mediaOptionsURL, cookiesArguments: [])
+        }
+        await fulfillment(of: [finished], timeout: 5)
+
+        // 逾時後不能再等 query，否則測試本身會卡住
+        guard testRun?.hasSucceeded == true else { return }
+        let options = try await query.value
+        XCTAssertEqual(options.subtitles.count, 1)
+    }
+
+    /// yt-dlp 結束的瞬間，「結束通知」與「檢查是否仍在執行」可能同時發生；重複 resume 會讓整個 App 當掉。
+    ///
+    /// 修正前這個測試有時當掉，有時以 process 無法啟動（`Bad file descriptor`）失敗；修正後兩者都沒再出現，後者的成因未確認。
+    /// 時間點無法注入，只能大量執行極短的 process 提高撞上的機率；通過不能證明競態不存在。
+    func testQueriesSurviveProcessExitingWhileWaiting() async throws {
+        let service = YouTubeMetadataService(ytdlpPathProvider: { "/usr/bin/true" })
+
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for _ in 0..<4 {
+                group.addTask {
+                    for _ in 0..<750 {
+                        _ = try await service.fetchMediaOptions(url: Self.mediaOptionsURL, cookiesArguments: [])
+                    }
+                }
+            }
+            try await group.waitForAll()
+        }
+    }
+
     // MARK: - yt-dlp fixture 輔助
 
     /// 記錄每次 invocation 完整引數的假 yt-dlp 執行檔。

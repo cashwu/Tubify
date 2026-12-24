@@ -377,81 +377,6 @@ actor YouTubeMetadataService {
         url.contains("list=") || url.contains("/playlist")
     }
 
-    /// 獲取影片的字幕資訊
-    func fetchSubtitles(url: String, cookiesArguments: [String] = []) async throws -> [SubtitleTrack] {
-        guard let ytdlpPath = await resolveYTDLPPath() else {
-            throw MetadataError.ytdlpNotFound
-        }
-
-        TubifyLogger.ytdlp.info("獲取字幕資訊: \(url)")
-
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: ytdlpPath)
-        process.arguments = ["-J", "--no-playlist"] + cookiesArguments + [url]
-        configureProcessEnvironment(process)
-
-        let pipe = Pipe()
-        let errorPipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = errorPipe
-
-        do {
-            try process.run()
-        } catch {
-            throw MetadataError.fetchFailed(error.localizedDescription)
-        }
-
-        let outputHandle = pipe.fileHandleForReading
-        let errorHandle = errorPipe.fileHandleForReading
-
-        let outputData = await withCheckedContinuation { (continuation: CheckedContinuation<Data, Never>) in
-            DispatchQueue.global().async {
-                let data = outputHandle.readDataToEndOfFile()
-                continuation.resume(returning: data)
-            }
-        }
-
-        let errorData = await withCheckedContinuation { (continuation: CheckedContinuation<Data, Never>) in
-            DispatchQueue.global().async {
-                let data = errorHandle.readDataToEndOfFile()
-                continuation.resume(returning: data)
-            }
-        }
-
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            var resumed = false
-            let resumeOnce = {
-                guard !resumed else { return }
-                resumed = true
-                continuation.resume()
-            }
-
-            process.terminationHandler = { _ in
-                resumeOnce()
-            }
-
-            if !process.isRunning {
-                resumeOnce()
-            }
-        }
-
-        if process.terminationStatus != 0 {
-            let errorMessage = String(data: errorData, encoding: .utf8) ?? "未知錯誤"
-            throw MetadataError.fetchFailed(errorMessage)
-        }
-
-        // 解析 JSON 並提取字幕資訊
-        do {
-            guard let json = try JSONSerialization.jsonObject(with: outputData) as? [String: Any] else {
-                return []
-            }
-            return parseSubtitles(from: json)
-        } catch {
-            TubifyLogger.ytdlp.error("解析字幕資訊失敗: \(error.localizedDescription)")
-            return []
-        }
-    }
-
     /// 從 yt-dlp JSON 輸出解析字幕資訊：用戶上傳的字幕全部列出；automatic_captions（自動字幕）
     /// 只取繁體中文與英文，且上傳字幕已涵蓋該語言時略過
     private func parseSubtitles(from json: [String: Any]) -> [SubtitleTrack] {
@@ -506,81 +431,6 @@ actor YouTubeMetadataService {
         return availableKeys.contains(code) ? (code, .translated) : nil
     }
 
-    /// 獲取影片的音軌資訊
-    func fetchAudioTracks(url: String, cookiesArguments: [String] = []) async throws -> [AudioTrack] {
-        guard let ytdlpPath = await resolveYTDLPPath() else {
-            throw MetadataError.ytdlpNotFound
-        }
-
-        TubifyLogger.ytdlp.info("獲取音軌資訊: \(url)")
-
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: ytdlpPath)
-        process.arguments = ["-J", "--no-playlist"] + cookiesArguments + [url]
-        configureProcessEnvironment(process)
-
-        let pipe = Pipe()
-        let errorPipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = errorPipe
-
-        do {
-            try process.run()
-        } catch {
-            throw MetadataError.fetchFailed(error.localizedDescription)
-        }
-
-        let outputHandle = pipe.fileHandleForReading
-        let errorHandle = errorPipe.fileHandleForReading
-
-        let outputData = await withCheckedContinuation { (continuation: CheckedContinuation<Data, Never>) in
-            DispatchQueue.global().async {
-                let data = outputHandle.readDataToEndOfFile()
-                continuation.resume(returning: data)
-            }
-        }
-
-        let errorData = await withCheckedContinuation { (continuation: CheckedContinuation<Data, Never>) in
-            DispatchQueue.global().async {
-                let data = errorHandle.readDataToEndOfFile()
-                continuation.resume(returning: data)
-            }
-        }
-
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            var resumed = false
-            let resumeOnce = {
-                guard !resumed else { return }
-                resumed = true
-                continuation.resume()
-            }
-
-            process.terminationHandler = { _ in
-                resumeOnce()
-            }
-
-            if !process.isRunning {
-                resumeOnce()
-            }
-        }
-
-        if process.terminationStatus != 0 {
-            let errorMessage = String(data: errorData, encoding: .utf8) ?? "未知錯誤"
-            throw MetadataError.fetchFailed(errorMessage)
-        }
-
-        // 解析 JSON 並提取音軌資訊
-        do {
-            guard let json = try JSONSerialization.jsonObject(with: outputData) as? [String: Any] else {
-                return []
-            }
-            return parseAudioTracks(from: json)
-        } catch {
-            TubifyLogger.ytdlp.error("解析音軌資訊失敗: \(error.localizedDescription)")
-            return []
-        }
-    }
-
     /// 從 yt-dlp JSON 輸出解析音軌資訊
     private func parseAudioTracks(from json: [String: Any]) -> [AudioTrack] {
         guard let formats = json["formats"] as? [[String: Any]] else {
@@ -618,7 +468,7 @@ actor YouTubeMetadataService {
         return tracks
     }
 
-    /// 同時獲取字幕和音軌資訊（單次 yt-dlp 呼叫，更有效率）
+    /// 以單次 yt-dlp 呼叫獲取字幕、音軌與格式
     /// 一併回傳 liveStatus/releaseTimestamp，供播放清單路徑偵測首播狀態
     /// （--flat-playlist 不提供這些欄位，需靠此完整 JSON 取得）
     func fetchMediaOptions(url: String, cookiesArguments: [String] = []) async throws -> MediaOptions {
@@ -718,46 +568,36 @@ actor YouTubeMetadataService {
         process.standardOutput = pipe
         process.standardError = errorPipe
 
+        // 結束通知必須在啟動前設定。啟動後才設定就得另外檢查是否已經結束，
+        // 兩者同時發生時會重複 resume continuation，讓整個 App 當掉
+        let exited = DispatchGroup()
+        exited.enter()
+        process.terminationHandler = { _ in exited.leave() }
         do {
             try process.run()
         } catch {
+            exited.leave()
             throw MetadataError.fetchFailed(error.localizedDescription)
         }
 
-        // 在背景讀取輸出：不先讀走資料時，輸出超過管道緩衝區（約 64KB）會讓 yt-dlp 阻塞而死鎖
-        let outputHandle = pipe.fileHandleForReading
-        let errorHandle = errorPipe.fileHandleForReading
+        // 兩個管道必須同時讀：任一個超過緩衝區（約 64KB）而沒有人讀，yt-dlp 就會阻塞而死鎖
+        async let outputData = Self.readToEnd(pipe.fileHandleForReading)
+        async let errorData = Self.readToEnd(errorPipe.fileHandleForReading)
+        let (output, errorOutput) = await (outputData, errorData)
 
-        let outputData = await withCheckedContinuation { (continuation: CheckedContinuation<Data, Never>) in
+        await withCheckedContinuation { continuation in
+            exited.notify(queue: .global()) { continuation.resume() }
+        }
+
+        return (process.terminationStatus, output, String(data: errorOutput, encoding: .utf8) ?? "未知錯誤")
+    }
+
+    private static func readToEnd(_ handle: FileHandle) async -> Data {
+        await withCheckedContinuation { continuation in
             DispatchQueue.global().async {
-                continuation.resume(returning: outputHandle.readDataToEndOfFile())
+                continuation.resume(returning: handle.readDataToEndOfFile())
             }
         }
-
-        let errorData = await withCheckedContinuation { (continuation: CheckedContinuation<Data, Never>) in
-            DispatchQueue.global().async {
-                continuation.resume(returning: errorHandle.readDataToEndOfFile())
-            }
-        }
-
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            var resumed = false
-            let resumeOnce = {
-                guard !resumed else { return }
-                resumed = true
-                continuation.resume()
-            }
-
-            process.terminationHandler = { _ in
-                resumeOnce()
-            }
-
-            if !process.isRunning {
-                resumeOnce()
-            }
-        }
-
-        return (process.terminationStatus, outputData, String(data: errorData, encoding: .utf8) ?? "未知錯誤")
     }
 
     private func parseFormats(from json: [String: Any]) -> [YTDLPFormat] {
