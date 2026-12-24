@@ -76,6 +76,11 @@ The application SHALL recover interrupted persisted tasks only after media-selec
 - **WHEN** the first UI session disappears with an unresolved selection request and a new UI session activates
 - **THEN** the application presents that unresolved request exactly once to the new session without restarting metadata lookup or queue work
 
+#### Scenario: Newer UI session closes while an older one remains
+
+- **WHEN** a newer UI session activates and then deactivates while an older UI session is still open (for example, opening a `tubify://` link while the app is running briefly creates a second window)
+- **THEN** the older session receives subsequent selection requests, and any unresolved request it has not yet been shown is presented to it exactly once
+
 #### Scenario: Selection work completes without an active UI
 
 - **WHEN** asynchronous recovery produces a media, playlist, or video-or-playlist selection request while no UI session is active
@@ -351,6 +356,7 @@ When a task with a custom name finishes downloading and passes the premiere leng
 - 媒體選擇視窗高度（commit `63d9f63`，未經 OpenSpec 流程，需求由實作反推整理）
 - 2026-11-07-rename-download-title（[設計](../design/2026-11-07-rename-download-title.md)、[任務](../task/2026-11-07-rename-download-title.md)）
 - 外觀切換（2026-12-24，直接實作，無獨立設計文件）
+- 新視窗關閉後交還選擇請求（2026-12-24，錯誤修正，無獨立設計文件）
 
 ## 對應程式碼
 

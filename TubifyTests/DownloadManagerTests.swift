@@ -253,6 +253,91 @@ final class DownloadManagerTests: XCTestCase {
         XCTAssertTrue(mockMetadataService.fetchedPlaylistURLs.isEmpty)
     }
 
+    /// App 已開啟時由 URL Scheme 加入影片，SwiftUI 會短暫多開一個視窗再被關掉。
+    /// 留下的視窗必須接回選擇請求，否則任務會一直停在等待選擇。
+    func testRemainingUISessionReceivesRequestsAfterNewerSessionDeactivates() async {
+        manager = makeManager(with: [])
+        mockMetadataService.mediaOptions = ([SubtitleTrack(languageCode: "en")], [], [])
+        mockMetadataService.playlistInfo = ("Playlist", [mockMetadataService.videoInfo])
+        var received: [String] = []
+        activateUISession(UUID(), named: "remaining") { received.append($0) }
+        let extraSession = UUID()
+        activateUISession(extraSession, named: "extra") { received.append($0) }
+        manager.deactivateUI(sessionID: extraSession)
+
+        manager.addURL("https://www.youtube.com/watch?v=abcdefghijk&list=PLreplay")
+        manager.addURL("https://www.youtube.com/watch?v=abcdefghijk")
+        manager.addURL("https://www.youtube.com/playlist?list=PLother")
+        _ = await waitUntil { received.count == 3 }
+
+        XCTAssertEqual(Set(received), ["remaining choice", "remaining media", "remaining playlist"])
+        XCTAssertEqual(received.count, 3)
+    }
+
+    func testRemainingUISessionReceivesRequestShownOnlyInClosedNewerSession() {
+        manager = makeManager(with: [])
+        var received: [String] = []
+        activateUISession(UUID(), named: "remaining") { received.append($0) }
+        let extraSession = UUID()
+        activateUISession(extraSession, named: "extra") { received.append($0) }
+
+        manager.addURL("https://www.youtube.com/watch?v=abcdefghijk&list=PLreplay")
+        manager.deactivateUI(sessionID: extraSession)
+
+        XCTAssertEqual(received, ["extra choice", "remaining choice"])
+    }
+
+    func testRequestAlreadyShownInRemainingUISessionIsNotRepeated() {
+        manager = makeManager(with: [])
+        var received: [String] = []
+        activateUISession(UUID(), named: "remaining") { received.append($0) }
+        manager.addURL("https://www.youtube.com/watch?v=abcdefghijk&list=PLreplay")
+        let extraSession = UUID()
+        activateUISession(extraSession, named: "extra") { received.append($0) }
+
+        manager.deactivateUI(sessionID: extraSession)
+
+        XCTAssertEqual(received, ["remaining choice", "extra choice"])
+    }
+
+    func testClosingOlderUISessionKeepsNewerSessionActive() {
+        manager = makeManager(with: [])
+        var received: [String] = []
+        let older = UUID()
+        activateUISession(older, named: "older") { received.append($0) }
+        activateUISession(UUID(), named: "newer") { received.append($0) }
+
+        manager.deactivateUI(sessionID: older)
+        manager.addURL("https://www.youtube.com/watch?v=abcdefghijk&list=PLreplay")
+
+        XCTAssertEqual(received, ["newer choice"])
+    }
+
+    /// 先關掉舊視窗、再關掉新視窗後已沒有 UI，請求要保留給下一個 session，不可送到已關閉的視窗。
+    func testClosedOlderUISessionIsNotRestored() {
+        manager = makeManager(with: [])
+        var received: [String] = []
+        let (older, newer) = (UUID(), UUID())
+        activateUISession(older, named: "older") { received.append($0) }
+        activateUISession(newer, named: "newer") { received.append($0) }
+        manager.deactivateUI(sessionID: older)
+        manager.deactivateUI(sessionID: newer)
+
+        manager.addURL("https://www.youtube.com/watch?v=abcdefghijk&list=PLreplay")
+        XCTAssertEqual(received, [])
+
+        activateUISession(UUID(), named: "next") { received.append($0) }
+        XCTAssertEqual(received, ["next choice"])
+    }
+
+    /// 與 `ContentView.onAppear` 相同：先設定 callback，再啟用 session。
+    private func activateUISession(_ id: UUID, named name: String, record: @escaping (String) -> Void) {
+        manager.onMediaSelectionNeeded = { _ in record("\(name) media") }
+        manager.onPlaylistSelectionNeeded = { _ in record("\(name) playlist") }
+        manager.onVideoOrPlaylistChoiceNeeded = { _ in record("\(name) choice") }
+        manager.resumePersistedTasksAfterUIActivation(sessionID: id)
+    }
+
     func testRecoveryRefetchesWaitingTaskWithoutPersistedOptions() async {
         let waiting = createTestTask(status: .waitingForMediaSelection)
         manager = makeManager(with: [waiting])

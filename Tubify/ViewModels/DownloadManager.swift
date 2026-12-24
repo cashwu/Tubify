@@ -110,7 +110,17 @@ class DownloadManager {
     private var unresolvedPlaylistRequests: [PlaylistSelectionRequest] = []
     private var unresolvedVideoOrPlaylistRequests: [VideoOrPlaylistChoiceRequest] = []
     private var deliveredRequestIDsBySession: [UUID: Set<UUID>] = [:]
-    private var activeUISessionID: UUID?
+    /// 開啟中的 UI session 與各自的 callback，最後一個是目前接收選擇請求的 session。
+    private var uiSessions: [UISession] = []
+    private var activeUISessionID: UUID? { uiSessions.last?.id }
+
+    private struct UISession {
+        let id: UUID
+        let onMediaSelectionNeeded: ((MediaSelectionRequest) -> Void)?
+        let onPlaylistSelectionNeeded: ((PlaylistSelectionRequest) -> Void)?
+        let onVideoOrPlaylistChoiceNeeded: ((VideoOrPlaylistChoiceRequest) -> Void)?
+    }
+
     private var didRecoverPersistedTasks = false
 
     /// 持久化服務（可注入以供測試使用）
@@ -185,7 +195,13 @@ class DownloadManager {
     }
 
     func resumePersistedTasksAfterUIActivation(sessionID: UUID) {
-        activeUISessionID = sessionID
+        uiSessions.removeAll { $0.id == sessionID }
+        uiSessions.append(UISession(
+            id: sessionID,
+            onMediaSelectionNeeded: onMediaSelectionNeeded,
+            onPlaylistSelectionNeeded: onPlaylistSelectionNeeded,
+            onVideoOrPlaylistChoiceNeeded: onVideoOrPlaylistChoiceNeeded
+        ))
         deliverUnresolvedRequests(to: sessionID)
 
         guard !didRecoverPersistedTasks else { return }
@@ -216,11 +232,19 @@ class DownloadManager {
     }
 
     func deactivateUI(sessionID: UUID) {
-        guard activeUISessionID == sessionID else { return }
-        activeUISessionID = nil
-        onMediaSelectionNeeded = nil
-        onPlaylistSelectionNeeded = nil
-        onVideoOrPlaylistChoiceNeeded = nil
+        let wasActive = activeUISessionID == sessionID
+        uiSessions.removeAll { $0.id == sessionID }
+        guard wasActive else { return }
+
+        // 由 URL Scheme 開啟時，SwiftUI 會多開一個視窗再被 AppDelegate 關掉，
+        // 要交還給仍開啟的視窗，否則之後的選擇請求沒有視窗會顯示
+        let remaining = uiSessions.last
+        onMediaSelectionNeeded = remaining?.onMediaSelectionNeeded
+        onPlaylistSelectionNeeded = remaining?.onPlaylistSelectionNeeded
+        onVideoOrPlaylistChoiceNeeded = remaining?.onVideoOrPlaylistChoiceNeeded
+        if let remaining {
+            deliverUnresolvedRequests(to: remaining.id)
+        }
     }
 
     private func recoverFetchingInfoTask(_ task: DownloadTask) {
