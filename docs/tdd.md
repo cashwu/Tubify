@@ -30,7 +30,7 @@
   * yt-dlp 的額外環境變數：`YTDLPService` 與 `YouTubeMetadataService` 的 `init(processEnvironmentProvider:)`，預設 nil，測試建立的 service 因此不讀使用者的設定，也不連網。
   * 直接連線：`YouTubeDirectConnection(isEnabled:resolveAddresses:timing:makeListener:log:)` 注入開關、解析結果、時間上限、listener 與日誌；不使用讀取正式設定並連線 Cloudflare 的 `shared`（參考 `YouTubeDirectConnectionTests`）。
   * `DownloadManager`：以 `init(persistenceService:metadataService:ytdlpService:notificationService:fileInspector:)` 注入 `MockPersistenceService` 與各服務的 mock。
-  * 設定：使用 `UserDefaults(suiteName:)` 建立獨立 suite，測試結束移除；檔案使用 `FileManager.default.temporaryDirectory` 下的唯一目錄，測試結束刪除。
+  * 設定：使用 `UserDefaults(suiteName: temporaryDefaultsSuite("測試名稱"))` 建立獨立 suite，設定檔會放在暫存目錄。不直接用 UUID 當 suite 名稱：plist 會寫進 `~/Library/Preferences`，`removePersistentDomain` 只清空內容，空檔會一直累積。檔案使用 `FileManager.default.temporaryDirectory` 下的唯一目錄，測試結束刪除。
   * 時間、延遲（例如重試 backoff）：注入可控制的替代實作，不在測試中真的等待正式秒數。
 * **下載流程必須驗證成功、失敗與取消路徑**：涉及下載、重試、cookies 退路或清理的修改，要涵蓋成功、yt-dlp 失敗與使用者取消；取消時確認子程序確實結束、不再啟動下一次 attempt，且任務沒有被呈現為失敗或完成。
 * 斷言必須能在實作寫錯時失敗：寫完測試後，確認錯誤實作（例如移除剛加入的判斷）會讓測試變紅；測試的 setup 不能讓目標條件在更早的分支就被排除。常見陷阱見 [review-signals.md](review-signals.md)「測試與驗證設計」。
