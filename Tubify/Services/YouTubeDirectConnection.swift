@@ -79,7 +79,7 @@ actor YouTubeDirectConnection {
         return [:]
     }
 
-    private static func isYouTubeHost(_ host: String?) -> Bool {
+    static func isYouTubeHost(_ host: String?) -> Bool {
         guard let host = host?.lowercased() else { return false }
         return youtubeDomains.contains { host == $0 || host.hasSuffix(".\($0)") }
     }

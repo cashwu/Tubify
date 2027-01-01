@@ -139,15 +139,57 @@ User-facing copy that previously referred specifically to YouTube SHALL be prese
 - **WHEN** the user views the empty state prompt for adding URLs
 - **THEN** the prompt refers to video links generally rather than YouTube specifically
 
+---
+
+### Requirement: 失敗任務可以送到 Downie
+
+yt-dlp 不支援的網頁可能是 Downie 抓得到的，因此系統 SHALL 讓使用者把失敗任務的原連結交給 Downie 4 另外下載。
+
+- 下載項目的右鍵選單 SHALL 在以下全部成立時，於「在瀏覽器中打開」之後顯示「送到 Downie」，否則 SHALL NOT 顯示這一項：任務狀態是 `failed`；網址解析得出 host，且 host 不屬於 YouTube 網域；macOS 找得到 Downie 4（`com.charliemonroe.Downie-4`）。
+- YouTube 網域依 host 判斷：`youtube.com`、`youtu.be`、`youtube-nocookie.com` 與它們的子網域。這和本規格分流下載指令用的 "YouTube URL" 不同：`youtube.com/live/` 與頻道網址雖然使用通用指令，仍屬於 YouTube 網域，不顯示。
+- 送出時 SHALL 直接以 Downie 4 開啟任務的網址，不經過預設瀏覽器。合法的網址 SHALL 一字不變；含有不合法字元（例如中文）時 SHALL 只轉換這些字元（網域轉成 punycode，其他部分用百分比編碼），既有的 `%XX` SHALL NOT 再次編碼。已知限制：含不合法字元的網址若另有 `%25` 後接兩個十六進位字元，`%25` 可能被還原成 `%`。
+- 送出成功或失敗都 SHALL NOT 改變任務的狀態、錯誤訊息與清單位置；系統不追蹤 Downie 的下載結果。
+- 送出失敗時 SHALL 顯示標題為「無法送到 Downie」的提示並寫入系統 log。找不到 Downie 4 時內容是「找不到 Downie 4。」，macOS 回報錯誤時是該錯誤的說明。送出成功時不另外提示。
+
+#### Scenario: 送出失敗任務的連結
+
+- **WHEN** 已安裝 Downie 4，使用者在非 YouTube 網域的失敗任務按「送到 Downie」
+- **THEN** Downie 4 收到該任務的連結，任務仍是失敗，可以重試或再送一次
+
+#### Scenario: 不顯示選項
+
+- **WHEN** 任務不是 `failed`、host 屬於 YouTube 網域、網址沒有 host，或沒有安裝 Downie 4
+- **THEN** 右鍵選單沒有「送到 Downie」
+
+#### Scenario: 送出失敗
+
+- **WHEN** 選單顯示後 Downie 4 被刪除，或 macOS 回報開啟失敗
+- **THEN** 系統顯示「無法送到 Downie」與原因，任務不變
+
+##### Example: 失敗任務的網址與選項
+
+| 任務網址（已安裝 Downie 4） | 顯示「送到 Downie」 | 送出的連結 |
+| ---- | ---- | ---- |
+| `https://cdn.example.com/a/index.m3u8?token=x%2Fy&u=x%252Fy` | 是 | 一字不變 |
+| `https://example.com/?q=影片&t=x%2Fy` | 是 | `https://example.com/?q=%E5%BD%B1%E7%89%87&t=x%2Fy` |
+| `https://example.com/?u=youtu.be/abc` | 是，host 不是 YouTube | 一字不變 |
+| `https://www.youtube.com/live/abc` | 否 | — |
+| `https://m.youtube.com/@name` | 否 | — |
+
 ## 來源 change
 
 - 2026-06-29-route-download-command-by-site（詳見 [completed-tasks.md](../completed-tasks.md)）
+- [2027-01-01-send-to-downie](../design/2027-01-01-send-to-downie.md)（「失敗任務可以送到 Downie」）
 
 ## 對應程式碼
 
 - `Tubify/Models/AppSettings.swift`
+- `Tubify/Services/DownieHandoff.swift`
+- `Tubify/Services/YouTubeDirectConnection.swift`（`isYouTubeHost`）
 - `Tubify/ViewModels/DownloadManager.swift`
 - `Tubify/Views/ContentView.swift`
+- `Tubify/Views/DownloadItemView.swift`
 - `Tubify/Views/EmptyStateView.swift`
 - `TubifyTests/AppSettingsMigratorTests.swift`
 - `TubifyTests/DownloadManagerTests.swift`
+- `TubifyTests/DownieHandoffTests.swift`

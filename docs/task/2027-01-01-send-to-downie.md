@@ -4,12 +4,12 @@
 
 | 編號 | 目標 | 依賴 | 狀態 | 層級 |
 | ---- | ---- | ---- | ---- | ---- |
-| T1 | 非 YouTube 網域的失敗任務可以送到 Downie 4 | — | 待實作 | 必要 |
+| T1 | 非 YouTube 網域的失敗任務可以送到 Downie 4 | — | 待使用者手動驗收 | 必要 |
 
 - [ ] **T1** 非 YouTube 網域的失敗任務可以從右鍵選單送到 Downie 4
-  - [ ] 新增 `DownieHandoff`，並加入 Xcode 專案；`isYouTubeHost` 改為 internal（計畫 §4）
-  - [ ] `DownloadItemView` 右鍵選單加入「送到 Downie」與送出失敗的提示（R1、R2、R4）
-  - [ ] 同步文件：`docs/specs/multi-site-download.md` 新增 requirement、來源 change 與對應程式碼；`docs/specs/README.md` 的該規格摘要；`docs/tdd.md` 的隔離方式與手動驗收清單；`AGENTS.md` 的 Services 清單；根目錄 `README.md` 的功能清單。新 requirement 要寫明依 host 判斷 YouTube 網域，不是該規格的 YouTube URL
+  - [x] 新增 `DownieHandoff`，並加入 Xcode 專案；`isYouTubeHost` 改為 internal（計畫 §4）
+  - [x] `DownloadItemView` 右鍵選單加入「送到 Downie」與送出失敗的提示（R1、R2、R4）
+  - [x] 同步文件：`docs/specs/multi-site-download.md` 新增 requirement、來源 change 與對應程式碼；`docs/specs/README.md` 的該規格摘要；`docs/tdd.md` 的隔離方式與手動驗收清單；`AGENTS.md` 的 Services 清單；根目錄 `README.md` 的功能清單。新 requirement 要寫明依 host 判斷 YouTube 網域，不是該規格的 YouTube URL
   - [ ] 使用者手動驗收
 
 **不在範圍**：計畫 §2 的項目；修改下載、重試或網址分流。

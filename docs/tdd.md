@@ -29,6 +29,7 @@
   * yt-dlp 執行檔：`YTDLPService(ytdlpPathProvider:)` 指向測試暫時目錄中的 shell script fixture，由 fixture 記錄 argv、模擬輸出、失敗與長時間執行（參考 `YTDLPServiceTests` 的 `YTDLPFixture`）。
   * yt-dlp 的額外環境變數：`YTDLPService` 與 `YouTubeMetadataService` 的 `init(processEnvironmentProvider:)`，預設 nil，測試建立的 service 因此不讀使用者的設定，也不連網。
   * 直接連線：`YouTubeDirectConnection(isEnabled:resolveAddresses:timing:makeListener:log:)` 注入開關、解析結果、時間上限、listener 與日誌；不使用讀取正式設定並連線 Cloudflare 的 `shared`（參考 `YouTubeDirectConnectionTests`）。
+  * 送到 Downie：`DownieHandoff(locateApp:open:)` 注入 App 路徑與開啟動作；不使用會查詢並開啟真實 App 的 `live`（參考 `DownieHandoffTests`）。
   * `DownloadManager`：以 `init(persistenceService:metadataService:ytdlpService:notificationService:fileInspector:)` 注入 `MockPersistenceService` 與各服務的 mock。
   * 設定：使用 `UserDefaults(suiteName: temporaryDefaultsSuite("測試名稱"))` 建立獨立 suite，設定檔會放在暫存目錄。不直接用 UUID 當 suite 名稱：plist 會寫進 `~/Library/Preferences`，`removePersistentDomain` 只清空內容，空檔會一直累積。檔案使用 `FileManager.default.temporaryDirectory` 下的唯一目錄，測試結束刪除。
   * 時間、延遲（例如重試 backoff）：注入可控制的替代實作，不在測試中真的等待正式秒數。
@@ -71,6 +72,7 @@ xcodebuild test -project Tubify.xcodeproj -scheme Tubify -destination 'platform=
 * 真實 YouTube／其他網站下載，以及 yt-dlp 版本更新後的輸出格式。
 * Safari cookies 讀取與完整磁碟存取權限提示。
 * macOS 通知、URL Scheme（Whispify 整合）與 Finder 顯示。
+* 從右鍵選單把失敗任務送到 Downie 4，包含 Downie 沒有執行時能否啟動並收到連結。
 * 視窗尺寸、可存取性與實際操作手感。
 
 手動驗收的結果（通過／不通過與實際觀察）記錄在該次變更的設計文件或 commit 說明；未執行時在回報中列為未執行，不宣稱已通過。

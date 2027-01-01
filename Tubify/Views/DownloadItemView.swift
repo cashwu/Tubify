@@ -19,6 +19,7 @@ struct DownloadItemView: View {
     /// 改名失敗的訊息先暫存，等改名視窗關閉後再顯示，避免 sheet 與 alert 同時呈現
     @State private var pendingRenameError: String?
     @State private var renameErrorMessage: String?
+    @State private var downieErrorMessage: String?
 
     private static let errorFallbackSummary = String(localized: "無法取得錯誤詳細資訊")
 
@@ -42,6 +43,16 @@ struct DownloadItemView: View {
     private func openInBrowser() {
         if let url = URL(string: task.url) {
             NSWorkspace.shared.open(url)
+        }
+    }
+
+    private func sendToDownie() {
+        Task {
+            do {
+                try await DownieHandoff.live.send(task)
+            } catch {
+                downieErrorMessage = error.localizedDescription
+            }
         }
     }
 
@@ -171,6 +182,14 @@ struct DownloadItemView: View {
         } message: {
             Text(renameErrorMessage ?? "")
         }
+        .alert("無法送到 Downie", isPresented: Binding(
+            get: { downieErrorMessage != nil },
+            set: { if !$0 { downieErrorMessage = nil } }
+        )) {
+            Button("確定", role: .cancel) {}
+        } message: {
+            Text(downieErrorMessage ?? "")
+        }
         .contextMenu {
             if task.isRenamable {
                 Button(action: presentRename) {
@@ -188,6 +207,12 @@ struct DownloadItemView: View {
                 openInBrowser()
             } label: {
                 Label("在瀏覽器中打開", systemImage: "safari")
+            }
+
+            if DownieHandoff.live.canSend(task) {
+                Button(action: sendToDownie) {
+                    Label("送到 Downie", systemImage: "arrow.up.forward.app")
+                }
             }
         }
     }
