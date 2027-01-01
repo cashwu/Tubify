@@ -84,11 +84,11 @@ static let live: DownieHandoff                      // 正式實作
 | E5 | 已安裝；非 YouTube 網域的任務處於 `failed` 以外的任一狀態 | 開右鍵選單 | 沒有「送到 Downie」 | R1 |
 | E6 | 未安裝；非 YouTube 網域的任務失敗 | 開右鍵選單 | 沒有「送到 Downie」 | R1 |
 | E7 | 選單顯示後 Downie 4 才被刪除，或 macOS 回報開啟失敗 | 按「送到 Downie」 | 顯示「無法送到 Downie」與 R4 的對應內容；任務不變 | R4 |
-| E8 | 已安裝但沒有執行；§1 的範例連結，任務失敗 | 按「送到 Downie」 | Downie 4 啟動並收到連結（尚未驗證，見 §6） | R3 |
+| E8 | 已安裝但沒有執行；§1 的範例連結，任務失敗 | 按「送到 Downie」 | Downie 4 啟動並收到連結（已由手動驗收確認，見 §6） | R3 |
 | E9 | 已安裝；失敗任務的網址為 (a) `https://example.com/?q=影片&t=x%2Fy`、(b) `https://example.com/[1080p]影片.mp4?t=x%2Fy` | 同 E1 | 送出 (a) `https://example.com/?q=%E5%BD%B1%E7%89%87&t=x%2Fy`、(b) `https://example.com/%5B1080p%5D%E5%BD%B1%E7%89%87.mp4?t=x%2Fy` | R3 |
 | E10 | 已安裝；網址為 `https://`（解析不出 host），任務失敗 | 開右鍵選單 | 沒有「送到 Downie」 | R1 |
 
-## 6. 探針結果與待驗證
+## 6. 探針結果與手動驗證
 
 2027-01-01 在 macOS 27.3.1、Downie 4.13.10 上執行：
 
@@ -100,7 +100,7 @@ static let live: DownieHandoff                      // 正式實作
 | 偵測會不會拖慢清單 | 連續查詢 200 次 | 首次 5.7 ms，中位數 0.003 ms |
 | 怎麼轉成 `URL` 才符合 R3 | 合法網址（`URL(string:encodingInvalidCharacters: false)` 不是 nil）直接用，否則以 `URL(string:)` 轉換後，把 `%25XX` 還原成 `%XX`；共試 10 個網址 | 9 個正確，包含 E2、E9、`a[]=1`、`100%` 與中文網域（變成 punycode）；唯一不對的是 R3 的已知限制 |
 
-待驗證（E8）：Downie 4 尚未執行時送出連結。探針沒有關閉使用者的 Downie，由 T1 的手動驗收確認。若 Downie 只啟動而沒收到連結，T1 維持未完成，先回報使用者再決定做法；`DownieHandoff` 的介面不受影響。
+已驗證（E8）：Downie 4 尚未執行時送出連結，Downie 會啟動並收到連結。探針沒有關閉使用者的 Downie，這一項由使用者在 T1 的手動驗收確認（2027-01-01）。
 
 ## 7. 實作順序
 

@@ -4,13 +4,13 @@
 
 | 編號 | 目標 | 依賴 | 狀態 | 層級 |
 | ---- | ---- | ---- | ---- | ---- |
-| T1 | 非 YouTube 網域的失敗任務可以送到 Downie 4 | — | 待使用者手動驗收 | 必要 |
+| T1 | 非 YouTube 網域的失敗任務可以送到 Downie 4 | — | 已完成 | 必要 |
 
-- [ ] **T1** 非 YouTube 網域的失敗任務可以從右鍵選單送到 Downie 4
+- [x] **T1** 非 YouTube 網域的失敗任務可以從右鍵選單送到 Downie 4
   - [x] 新增 `DownieHandoff`，並加入 Xcode 專案；`isYouTubeHost` 改為 internal（計畫 §4）
   - [x] `DownloadItemView` 右鍵選單加入「送到 Downie」與送出失敗的提示（R1、R2、R4）
   - [x] 同步文件：`docs/specs/multi-site-download.md` 新增 requirement、來源 change 與對應程式碼；`docs/specs/README.md` 的該規格摘要；`docs/tdd.md` 的隔離方式與手動驗收清單；`AGENTS.md` 的 Services 清單；根目錄 `README.md` 的功能清單。新 requirement 要寫明依 host 判斷 YouTube 網域，不是該規格的 YouTube URL
-  - [ ] 使用者手動驗收
+  - [x] 使用者手動驗收
 
 **不在範圍**：計畫 §2 的項目；修改下載、重試或網址分流。
 
@@ -26,6 +26,8 @@
   1. 正向：貼上 E1 的連結，等它失敗，右鍵按「送到 Downie」，確認 Downie 收到，任務仍在清單中。
   2. 正向：完全結束 Downie 後再送一次，確認 Downie 啟動並收到連結（E8）。
   3. 負向：確認未失敗的任務右鍵選單沒有「送到 Downie」。
+
+  結果（2027-01-01，使用者回報）：三項都正常，包含 Downie 未執行時送出連結（E8）。
 
   E7 的提示畫面不實機製造失敗，以單元測試驗錯誤內容，提示的呈現與寫入 log 由 code review 確認。
 
