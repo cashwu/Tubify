@@ -95,6 +95,10 @@ xcodebuild test -project Tubify.xcodeproj -scheme Tubify -destination 'platform=
 
 ## 開發流程
 
+### 開始前
+
+開始修改前先執行 `git pull --rebase`，以遠端最新的版本開發，因為任務文件與規格可能已在其他機器更新。工作樹有未 commit 的修改而無法 rebase 時，先問使用者，不自行 stash 或捨棄。
+
 ### TDD
 
 適用於 Models、Services、Utilities 與 `DownloadManager` 的狀態邏輯，完整規範見 [docs/tdd.md](docs/tdd.md)；純 SwiftUI View 排版以 Preview 與手動驗收為主。
