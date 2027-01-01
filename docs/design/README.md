@@ -15,6 +15,7 @@
 | 2026-08-22 | [dubbed-audio-track-selection](2026-08-22-dubbed-audio-track-selection.md) | [audio-track-selection](../specs/audio-track-selection.md) |
 | 2026-11-07 | [rename-download-title](2026-11-07-rename-download-title.md) | [download-ui-workflows](../specs/download-ui-workflows.md) |
 | 2026-12-24 | [youtube-direct-connection](2026-12-24-youtube-direct-connection.md) | [youtube-direct-connection](../specs/youtube-direct-connection.md) |
+| 2027-01-01 | [send-to-downie](2027-01-01-send-to-downie.md) | [multi-site-download](../specs/multi-site-download.md) |
 
 `design/` 與 `task/` 共用的名詞見[術語表](glossary.md)。
 
